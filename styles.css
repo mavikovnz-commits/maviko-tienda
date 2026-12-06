@@ -104,6 +104,17 @@ body {
   box-shadow: 0 18px 38px -18px rgba(20, 20, 19, 0.14);
 }
 
+/* Funde fotos con fondo blanco puro sobre vitrinas crema #F2EFE9 */
+.product-photo {
+  mix-blend-mode: multiply;
+}
+
+/* Indicador visual sutil de scroll horizontal en cinta de marcas */
+.mask-fade-right {
+  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 90%, transparent 100%);
+  mask-image: linear-gradient(to right, #000 0%, #000 90%, transparent 100%);
+}
+
 @keyframes dropdownIn {
   from {
     opacity: 0;

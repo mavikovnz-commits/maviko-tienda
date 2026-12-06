@@ -111,8 +111,8 @@
       <div class="flex items-center gap-2 shrink-0">
         <!-- BOTÓN INSTALAR APP DISCRETO -->
         <button id="btnInstalarApp" onclick="accionInstalarApp()" class="border border-[#E8E3DC] bg-white hover:border-[#141413] text-[#141413] px-2.5 sm:px-3 py-2 rounded-full text-xs font-medium transition-all active:scale-95 flex items-center gap-1.5 cursor-pointer shrink-0" title="Instalar Maviko App en tu dispositivo">
-          <i id="iconoInstalarApp" class="fa-solid fa-arrow-down-to-line fa-download text-[11px] text-[#6B665E]"></i>
-          <span id="textoInstalarApp"><span class="sm:hidden">App</span><span class="hidden sm:inline">App</span></span>
+          <i id="iconoInstalarApp" class="fa-solid fa-download text-[11px] text-[#6B665E]"></i>
+          <span id="textoInstalarApp">App</span>
         </button>
 
         <!-- BOTÓN FAVORITOS -->
@@ -132,12 +132,12 @@
     <div id="lucesTemporada" class="hidden" aria-hidden="true"></div>
   </header>
 
-  <!-- FRANJA EDITORIAL SUTIL (ESTÁTICA, SIN EMOJIS NI MARQUEE) -->
-  <div id="cintilloTemporada" class="bg-[#F2EFE9] text-[#6B665E] text-[10px] sm:text-[11px] tracking-eyebrow uppercase py-2 px-4 border-b border-[#E8E3DC] text-center">
-    <div id="textoMarquee" class="max-w-6xl mx-auto flex flex-wrap items-center justify-center gap-x-5 gap-y-1 font-medium">
-      <span>100% Piezas Originales</span>
-      <span class="text-[#D4CCC0]">·</span>
-      <span>Envíos Asegurados · MRW · Zoom · Tealca</span>
+  <!-- FRANJA EDITORIAL SUTIL (1 SOLA LÍNEA EN MÓVIL Y ESCRITORIO) -->
+  <div id="cintilloTemporada" class="bg-[#F2EFE9] text-[#6B665E] text-[10px] sm:text-[11px] tracking-eyebrow uppercase py-1.5 sm:py-2 px-4 border-b border-[#E8E3DC] text-center">
+    <div id="textoMarquee" class="max-w-6xl mx-auto flex items-center justify-center gap-x-4 font-medium overflow-hidden whitespace-nowrap">
+      <span class="truncate">100% Productos Originales</span>
+      <span class="hidden sm:inline text-[#D4CCC0]">·</span>
+      <span class="hidden sm:inline">Envíos Asegurados · MRW · Zoom · Tealca</span>
       <span class="hidden md:inline text-[#D4CCC0]">·</span>
       <span class="hidden md:inline">Tasa Oficial BCV</span>
       <span class="hidden lg:inline text-[#D4CCC0]">·</span>
@@ -192,36 +192,54 @@
   </section>
 
   <!-- CONTENIDO PRINCIPAL -->
-  <main class="max-w-6xl mx-auto px-4 py-6 sm:py-8 flex-grow w-full space-y-7">
+  <main class="max-w-6xl mx-auto px-4 py-4 sm:py-6 flex-grow w-full space-y-5 sm:space-y-6">
 
-    <!-- HERO EDITORIAL COMPACTO -->
-    <section class="bg-white rounded-3xl border border-[#E8E3DC] px-6 py-7 sm:px-10 sm:py-10 relative overflow-hidden">
-      <div class="absolute right-0 top-0 w-72 h-72 rounded-full pointer-events-none" style="background: radial-gradient(circle, rgba(184, 83, 42, 0.09) 0%, transparent 70%); transform: translate(25%, -25%);"></div>
+    <!-- HERO EDITORIAL COMPACTO Y EQUILIBRADO -->
+    <section class="bg-white rounded-2xl sm:rounded-3xl border border-[#E8E3DC] px-5 py-5 sm:px-8 sm:py-7 relative overflow-hidden">
+      <div class="absolute right-0 top-0 w-64 h-64 rounded-full pointer-events-none" style="background: radial-gradient(circle, rgba(184, 83, 42, 0.08) 0%, transparent 70%); transform: translate(25%, -25%);"></div>
 
-      <div class="relative z-10 flex flex-col lg:flex-row lg:items-end lg:justify-between gap-6">
-        <div class="max-w-2xl space-y-3">
-          <div class="inline-flex items-center gap-2.5 text-[10px] tracking-eyebrow font-semibold uppercase text-[#B8532A]">
-            <span class="w-5 h-px bg-[#B8532A] inline-block"></span>
+      <div class="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-center">
+        <div class="lg:col-span-7 space-y-2.5 sm:space-y-3">
+          <div class="inline-flex items-center gap-2 text-[10px] tracking-eyebrow font-semibold uppercase text-[#B8532A]">
+            <span class="w-4 h-px bg-[#B8532A] inline-block"></span>
             <span>100% Originales · Venezuela</span>
           </div>
-          <h2 class="font-editorial text-2xl sm:text-4xl font-normal text-[#141413] leading-tight">
-            Estilo original,<br class="hidden sm:inline"> elegido para durar.
+          <h2 class="font-editorial text-xl sm:text-3xl font-normal text-[#141413] leading-tight">
+            Estilo original, elegido para durar.
           </h2>
-          <p class="text-xs sm:text-sm text-[#6B665E] leading-relaxed max-w-xl">
-            Calzado, bolsos, skincare y fragancias 100% auténticas con disponibilidad inmediata, encargos exclusivos y cálculo transparente a tasa oficial BCV.
+          <p class="text-xs sm:text-[13px] text-[#6B665E] leading-relaxed max-w-xl">
+            Calzado, bolsos, skincare y fragancias auténticas con entrega inmediata, encargos exclusivos y cálculo transparente a tasa BCV.
           </p>
+          <div class="pt-1 flex flex-wrap items-center gap-2">
+            <button type="button" onclick="toggleSoloInmediata(); document.getElementById('barraCatalogo')?.scrollIntoView({ behavior: 'smooth', block: 'start' });" class="bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] text-xs font-medium tracking-wide px-4 sm:px-5 py-2 sm:py-2.5 rounded-full transition-all cursor-pointer active:scale-95">
+              Entrega Inmediata
+            </button>
+            <button type="button" onclick="toggleEncargoExterno(true)" class="bg-transparent hover:bg-[#F2EFE9] text-[#141413] border border-[#D8D1C7] text-xs font-medium tracking-wide px-4 sm:px-5 py-2 sm:py-2.5 rounded-full transition-all cursor-pointer active:scale-95">
+              Encargo Especial
+            </button>
+            <button type="button" onclick="toggleClubVIP(true)" class="bg-[#FAF8F5] hover:bg-[#F2EFE9] text-[#B8532A] border border-[#E8E3DC] text-xs font-semibold px-3.5 py-2 sm:py-2.5 rounded-full transition-all cursor-pointer active:scale-95 flex items-center gap-1.5">
+              <i class="fa-solid fa-crown text-[10px]"></i> Club VIP
+            </button>
+          </div>
         </div>
 
-        <div class="flex flex-wrap items-center gap-2.5 shrink-0">
-          <button type="button" onclick="toggleSoloInmediata(); document.getElementById('barraCatalogo')?.scrollIntoView({ behavior: 'smooth', block: 'start' });" class="bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] text-xs font-medium tracking-wide px-5 py-2.5 rounded-full transition-all cursor-pointer active:scale-95">
-            Entrega Inmediata
-          </button>
-          <button type="button" onclick="toggleEncargoExterno(true)" class="bg-transparent hover:bg-[#F2EFE9] text-[#141413] border border-[#D8D1C7] text-xs font-medium tracking-wide px-5 py-2.5 rounded-full transition-all cursor-pointer active:scale-95">
-            Encargo Especial
-          </button>
-          <button type="button" onclick="toggleClubVIP(true)" class="bg-[#FAF8F5] hover:bg-[#F2EFE9] text-[#B8532A] border border-[#E8E3DC] text-xs font-semibold px-4 py-2.5 rounded-full transition-all cursor-pointer active:scale-95 flex items-center gap-1.5">
-            <i class="fa-solid fa-crown text-[10px]"></i> Club VIP (+10 Pts)
-          </button>
+        <!-- CREDENCIALES EDITORIALES EN ESCRITORIO (EQUILIBRA LA COMPOSICIÓN) -->
+        <div class="hidden lg:grid lg:col-span-5 grid-cols-3 gap-2.5 pl-4 border-l border-[#E8E3DC]">
+          <div class="bg-[#FAF8F5] border border-[#E8E3DC] rounded-2xl p-3.5 space-y-1">
+            <i class="fa-solid fa-shield-halved text-[#B8532A] text-sm"></i>
+            <p class="text-xs font-semibold text-[#141413]">Originales</p>
+            <p class="text-[11px] text-[#6B665E] leading-snug">Cero réplicas. Verificación real.</p>
+          </div>
+          <div class="bg-[#FAF8F5] border border-[#E8E3DC] rounded-2xl p-3.5 space-y-1">
+            <i class="fa-solid fa-truck-fast text-[#B8532A] text-sm"></i>
+            <p class="text-xs font-semibold text-[#141413]">Envío Seguro</p>
+            <p class="text-[11px] text-[#6B665E] leading-snug">MRW, Zoom y Tealca nacional.</p>
+          </div>
+          <div class="bg-[#FAF8F5] border border-[#E8E3DC] rounded-2xl p-3.5 space-y-1">
+            <i class="fa-solid fa-crown text-[#B8532A] text-sm"></i>
+            <p class="text-xs font-semibold text-[#141413]">Maviko Club</p>
+            <p class="text-[11px] text-[#6B665E] leading-snug">Puntos y cupones hasta $20.</p>
+          </div>
         </div>
       </div>
     </section>
@@ -240,24 +258,33 @@
       <div id="carruselOfertas" class="flex gap-3.5 overflow-x-auto pb-2 no-scrollbar snap-x snap-mandatory"></div>
     </section>
 
-    <!-- BUSCADOR INTELIGENTE, DESPLEGABLES DE CATEGORÍAS, MARCAS, TALLAS Y PRESUPUESTO -->
-    <div id="barraCatalogo" class="space-y-3.5 scroll-mt-24">
-      <div class="flex flex-col lg:flex-row gap-2.5 justify-between">
-        <div class="relative flex-grow lg:max-w-md">
-          <i class="fa-solid fa-magnifying-glass absolute left-4 top-1/2 -translate-y-1/2 text-[#9A948A] text-xs"></i>
-          <input
-            type="text"
-            id="searchInput"
-            oninput="manejarInputBusqueda()"
-            placeholder="Buscar calzado, bolsos, skincare, marca o referencia..."
-            class="w-full bg-white border border-[#E8E3DC] rounded-full pl-10 pr-9 py-2.5 text-xs text-[#141413] placeholder-[#9A948A] focus:outline-none focus:border-[#141413] transition-colors"
-          >
-          <button id="btnLimpiarBusqueda" onclick="limpiarBusqueda()" class="hidden absolute right-3 top-1/2 -translate-y-1/2 text-[#9A948A] hover:text-[#141413] p-1 cursor-pointer" aria-label="Limpiar búsqueda">
-            <i class="fa-solid fa-circle-xmark text-sm"></i>
+    <!-- BUSCADOR INTELIGENTE, FILTROS COLAPSABLES EN MÓVIL Y DESPLEGABLES EN ESCRITORIO -->
+    <div id="barraCatalogo" class="space-y-3 scroll-mt-20">
+      <div class="flex flex-col lg:flex-row gap-2 justify-between">
+        <div class="flex items-center gap-2 flex-grow lg:max-w-md">
+          <div class="relative flex-grow">
+            <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-[#9A948A] text-xs"></i>
+            <input
+              type="text"
+              id="searchInput"
+              oninput="manejarInputBusqueda()"
+              placeholder="Buscar marca, calzado, bolso o SKU..."
+              class="w-full bg-white border border-[#E8E3DC] rounded-full pl-9 pr-8 py-2.5 text-xs text-[#141413] placeholder-[#9A948A] focus:outline-none focus:border-[#141413] transition-colors"
+            >
+            <button id="btnLimpiarBusqueda" onclick="limpiarBusqueda()" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-[#9A948A] hover:text-[#141413] p-1 cursor-pointer" aria-label="Limpiar búsqueda">
+              <i class="fa-solid fa-circle-xmark text-sm"></i>
+            </button>
+          </div>
+
+          <!-- BOTÓN FILTROS SOLO EN MÓVIL/TABLET PARA NO EMPUJAR LOS PRODUCTOS -->
+          <button id="btnToggleFiltrosMovil" type="button" onclick="toggleFiltrosMovil()" class="lg:hidden bg-white hover:border-[#141413] text-[#141413] border border-[#E8E3DC] rounded-full px-3.5 py-2.5 text-xs font-medium transition-all cursor-pointer flex items-center gap-1.5 shrink-0" aria-expanded="false">
+            <i class="fa-solid fa-sliders text-[#B8532A] text-[11px]"></i>
+            <span>Filtros</span>
+            <span id="dotFiltrosMovil" class="hidden w-1.5 h-1.5 rounded-full bg-[#B8532A]"></span>
           </button>
         </div>
 
-        <div class="flex flex-wrap items-center gap-2">
+        <div id="contenedorControlesFiltro" class="hidden lg:flex flex-wrap items-center gap-2">
           <!-- DESPLEGABLE DE CATEGORÍAS -->
           <div id="dropdownCategorias" class="relative">
             <button id="btnMenuCategorias" type="button" onclick="toggleMenuCategorias()" class="bg-white hover:border-[#141413] text-[#141413] border border-[#E8E3DC] rounded-full px-3.5 py-2.5 text-xs font-medium transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap">
@@ -338,11 +365,11 @@
       </div>
 
       <!-- CINTA INTERACTIVA DE MARCAS DESTACADAS -->
-      <div id="seccionBarraMarcas" class="hidden flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+      <div id="seccionBarraMarcas" class="hidden flex items-center gap-2 overflow-x-auto pb-1 pr-6 no-scrollbar mask-fade-right">
         <span class="text-[10px] font-semibold uppercase tracking-eyebrow text-[#9A948A] shrink-0 pr-1">
           Marcas:
         </span>
-        <div id="barraMarcas" class="flex items-center gap-1.5"></div>
+        <div id="barraMarcas" class="flex items-center gap-1.5 pr-4"></div>
       </div>
 
       <!-- RESUMEN DE RESULTADOS, FILTROS ACTIVOS Y ESTADO DE SINCRONIZACIÓN -->
@@ -426,7 +453,7 @@
               onmouseleave="resetearZoom(); iniciarPaseAutomatico()"
               onmousemove="aplicarZoom(event)"
             >
-              <img id="fotoPrincipalModal" src="" alt="Producto" class="zoom-image max-w-full max-h-full object-contain pointer-events-none select-none">
+              <img id="fotoPrincipalModal" src="" alt="Producto" class="zoom-image product-photo max-w-full max-h-full object-contain pointer-events-none select-none">
               <video id="videoPrincipalModal" controls playsinline class="hidden max-w-full max-h-full object-contain rounded-xl"></video>
 
               <!-- Flechas de navegación de galería -->
@@ -440,7 +467,7 @@
               <span id="contadorFotosModal" class="hidden absolute top-2.5 left-2.5 bg-white/90 backdrop-blur-sm px-2.5 py-0.5 rounded-full text-[10px] text-[#141413] font-medium border border-[#E8E3DC] pointer-events-none">1 / 1</span>
 
               <div id="zoomHint" class="absolute bottom-2.5 left-2.5 bg-white/85 backdrop-blur-sm px-2.5 py-1 rounded-full text-[10px] text-[#6B665E] pointer-events-none flex items-center gap-1 border border-[#E8E3DC]">
-                <i class="fa-solid fa-magnifying-glass-plus"></i> Desliza para fotos · Cursor para lupa
+                <i class="fa-solid fa-magnifying-glass-plus"></i> <span>Desliza para fotos</span><span class="hidden md:inline">· Cursor para lupa</span>
               </div>
             </div>
             <div id="galeriaMiniaturas" class="flex gap-2 overflow-x-auto pb-1"></div>
@@ -480,10 +507,10 @@
                   <button id="tabDescBtn" onclick="cambiarTab('desc')" class="tab-btn text-[#141413] border-b-2 border-[#B8532A] pb-2 cursor-pointer transition-colors">Descripción</button>
                   <button id="tabFichaBtn" onclick="cambiarTab('ficha')" class="tab-btn text-[#6B665E] hover:text-[#141413] pb-2 cursor-pointer transition-colors">Detalles</button>
                 </div>
-                <div id="tabDescripcion" class="text-xs text-[#6B665E] leading-relaxed max-h-36 overflow-y-auto">
+                <div id="tabDescripcion" class="text-xs text-[#6B665E] leading-relaxed">
                   <p id="descModalText"></p>
                 </div>
-                <div id="tabFicha" class="hidden text-xs text-[#6B665E] leading-relaxed max-h-36 overflow-y-auto">
+                <div id="tabFicha" class="hidden text-xs text-[#6B665E] leading-relaxed">
                   <ul id="fichaModalList" class="list-disc list-inside space-y-1"></ul>
                 </div>
               </div>
@@ -673,8 +700,8 @@
   <!-- OVERLAY Y DRAWER DE LA BOLSA DE COMPRA -->
   <div id="cartOverlay" onclick="toggleCarrito(false)" class="hidden fixed inset-0 bg-[#141413]/50 backdrop-blur-sm z-40 transition-opacity opacity-0 duration-300"></div>
 
-  <div id="cartDrawer" class="cart-drawer fixed top-0 right-0 h-full w-full max-w-md bg-[#FAF8F5] border-l border-[#E8E3DC] z-50 transform translate-x-full flex flex-col justify-between shadow-2xl">
-    <div class="p-4 sm:p-5 border-b border-[#E8E3DC] bg-white space-y-3">
+  <div id="cartDrawer" class="cart-drawer fixed top-0 right-0 h-[100dvh] w-full max-w-md bg-[#FAF8F5] border-l border-[#E8E3DC] z-50 transform translate-x-full flex flex-col justify-between shadow-2xl">
+    <div class="shrink-0 p-4 sm:p-5 border-b border-[#E8E3DC] bg-white space-y-3">
       <div class="flex justify-between items-center">
         <div class="flex items-center gap-2.5">
           <i class="fa-solid fa-bag-shopping text-[#B8532A]"></i>
@@ -694,7 +721,7 @@
       </div>
 
       <!-- Barra de Meta de Envío -->
-      <div class="bg-[#FAF8F5] p-2.5 rounded-xl border border-[#E8E3DC] space-y-1.5">
+      <div id="boxMetaEnvio" class="bg-[#FAF8F5] p-2.5 rounded-xl border border-[#E8E3DC] space-y-1.5">
         <p id="textoMetaEnvio" class="text-[11px] text-[#6B665E]">Agrega $60.00 para despacho prioritario sin costo de embalaje</p>
         <div class="w-full bg-[#E8E3DC] h-1.5 rounded-full overflow-hidden">
           <div id="barraMetaEnvio" class="bg-[#B8532A] h-full transition-all duration-300" style="width: 0%"></div>
@@ -702,25 +729,31 @@
       </div>
     </div>
 
-    <div id="cartItemsList" class="p-4 sm:p-5 overflow-y-auto flex-grow divide-y divide-[#E8E3DC]"></div>
+    <div id="cartItemsList" class="p-4 sm:p-5 overflow-y-auto flex-1 min-h-0 divide-y divide-[#E8E3DC]"></div>
 
-    <div class="p-4 sm:p-5 bg-white border-t border-[#E8E3DC] space-y-3 text-xs max-h-[62vh] overflow-y-auto">
-      <div class="space-y-2">
-        <div class="grid grid-cols-2 gap-2">
-          <input type="text" id="nombreCliente" placeholder="Nombre y Apellido *" class="w-full px-3 py-2 bg-[#FAF8F5] border border-[#E8E3DC] rounded-xl text-[#141413] placeholder-[#9A948A] focus:outline-none focus:border-[#141413]">
-          <input type="tel" id="telefonoCliente" oninput="programarCapturaAbandono()" placeholder="Tu WhatsApp *" class="w-full px-3 py-2 bg-[#FAF8F5] border border-[#E8E3DC] rounded-xl text-[#141413] placeholder-[#9A948A] focus:outline-none focus:border-[#141413]">
+    <div id="cartCheckoutFooter" class="shrink-0 bg-white border-t border-[#E8E3DC] flex flex-col max-h-[60dvh]">
+      <div class="p-4 pb-2.5 space-y-2.5 text-xs overflow-y-auto flex-1 min-h-0">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div>
+            <label for="nombreCliente" class="block text-[10px] font-medium text-[#6B665E] mb-0.5">Nombre y Apellido *</label>
+            <input type="text" id="nombreCliente" placeholder="Tu nombre completo" class="w-full px-3 py-2 bg-white border border-[#D8D1C7] rounded-xl text-[#141413] placeholder-[#9A948A] focus:outline-none focus:border-[#141413]">
+          </div>
+          <div>
+            <label for="telefonoCliente" class="block text-[10px] font-medium text-[#6B665E] mb-0.5">WhatsApp *</label>
+            <input type="tel" id="telefonoCliente" oninput="programarCapturaAbandono()" placeholder="Ej: 04121234567" class="w-full px-3 py-2 bg-white border border-[#D8D1C7] rounded-xl text-[#141413] placeholder-[#9A948A] focus:outline-none focus:border-[#141413]">
+          </div>
         </div>
 
         <!-- Opciones dinámicas si hay al menos un producto "Por Encargo" -->
-        <div id="boxOpcionesEncargo" class="hidden bg-[#F2EFE9] border border-[#E8E3DC] p-3 rounded-xl space-y-2">
+        <div id="boxOpcionesEncargo" class="hidden bg-[#FAF8F5] border border-[#E8E3DC] p-3 rounded-xl space-y-2">
           <div class="grid grid-cols-2 gap-2">
             <div>
               <label class="text-[10px] text-[#B8532A] font-semibold block mb-0.5">Fecha tentativa requerida:</label>
-              <input type="date" id="fechaEncargo" class="w-full px-2 py-1.5 bg-white border border-[#E8E3DC] rounded-lg text-[#141413] text-[11px]">
+              <input type="date" id="fechaEncargo" class="w-full px-2 py-1.5 bg-white border border-[#D8D1C7] rounded-lg text-[#141413] text-[11px]">
             </div>
             <div>
               <label class="text-[10px] text-[#B8532A] font-semibold block mb-0.5">Plan de Pago Encargo:</label>
-              <select id="planPagoEncargo" onchange="actualizarCarritoUI()" class="w-full px-2 py-1.5 bg-white border border-[#E8E3DC] rounded-lg text-[#141413] text-[11px]">
+              <select id="planPagoEncargo" onchange="actualizarCarritoUI()" class="w-full px-2 py-1.5 bg-white border border-[#D8D1C7] rounded-lg text-[#141413] text-[11px]">
                 <option value="2 Partes (50% Abono / 50% Entrega)">2 Partes (50% Abono)</option>
                 <option value="Pago Único (100%)">Pago Único (100%)</option>
               </select>
@@ -730,66 +763,82 @@
         </div>
 
         <!-- Casilla de Cupón VIP -->
-        <div class="flex gap-1.5">
-          <input type="text" id="inputCodigoCupon" placeholder="¿Tienes un Cupón VIP? (Ej: MAVIKO3-...)" class="flex-grow px-3 py-2 bg-[#FAF8F5] border border-[#E8E3DC] rounded-xl text-[#141413] placeholder-[#9A948A] uppercase focus:outline-none focus:border-[#141413]">
-          <button id="btnAplicarCupon" onclick="validarYAplicarCupon()" class="bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium px-3.5 py-2 rounded-xl cursor-pointer shrink-0 transition-colors">
-            Aplicar
-          </button>
+        <div>
+          <label for="inputCodigoCupon" class="block text-[10px] font-medium text-[#6B665E] mb-0.5">Cupón VIP (opcional)</label>
+          <div class="flex gap-1.5">
+            <input type="text" id="inputCodigoCupon" placeholder="Ej: MAVIKO3-1234" class="flex-grow px-3 py-2 bg-white border border-[#D8D1C7] rounded-xl text-[#141413] placeholder-[#9A948A] uppercase focus:outline-none focus:border-[#141413]">
+            <button id="btnAplicarCupon" onclick="validarYAplicarCupon()" class="bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium px-3.5 py-2 rounded-xl cursor-pointer shrink-0 transition-colors">
+              Aplicar
+            </button>
+          </div>
+          <p id="mensajeCuponEstado" class="hidden text-[11px] font-medium mt-1"></p>
         </div>
-        <p id="mensajeCuponEstado" class="hidden text-[11px] font-medium"></p>
 
         <div class="grid grid-cols-2 gap-2">
-          <select id="empresaEnvio" onchange="actualizarCostoEnvio()" class="bg-[#FAF8F5] border border-[#E8E3DC] rounded-xl px-2.5 py-2 text-[#141413] focus:outline-none focus:border-[#141413]">
-            <option value="MRW (Cobro en Destino)" data-costo="0">MRW (Cobro en Destino)</option>
-            <option value="Zoom (Cobro en Destino)" data-costo="0">Zoom (Cobro en Destino)</option>
-            <option value="Tealca (Cobro en Destino)" data-costo="0">Tealca (Cobro en Destino)</option>
-            <option value="Delivery Local" data-costo="3">Delivery Local (+$3)</option>
-            <option value="Retiro en Tienda" data-costo="0">Retiro en Tienda (Gratis)</option>
-          </select>
+          <div>
+            <label for="empresaEnvio" class="block text-[10px] font-medium text-[#6B665E] mb-0.5">Envío</label>
+            <select id="empresaEnvio" onchange="actualizarCostoEnvio()" class="w-full bg-white border border-[#D8D1C7] rounded-xl px-2.5 py-2 text-[#141413] focus:outline-none focus:border-[#141413]">
+              <option value="MRW (Cobro en Destino)" data-costo="0">MRW (Cobro en Destino)</option>
+              <option value="Zoom (Cobro en Destino)" data-costo="0">Zoom (Cobro en Destino)</option>
+              <option value="Tealca (Cobro en Destino)" data-costo="0">Tealca (Cobro en Destino)</option>
+              <option value="Delivery Local" data-costo="3">Delivery Local (+$3)</option>
+              <option value="Retiro en Tienda" data-costo="0">Retiro en Tienda (Gratis)</option>
+            </select>
+          </div>
 
-          <select id="metodoPago" onchange="mostrarDatosPago()" class="bg-[#FAF8F5] border border-[#E8E3DC] rounded-xl px-2.5 py-2 text-[#141413] focus:outline-none focus:border-[#141413]">
-            <option value="Pago Móvil">Pago Móvil</option>
-            <option value="Zelle">Zelle</option>
-            <option value="Efectivo / Divisas">Efectivo / Divisas</option>
-          </select>
+          <div>
+            <label for="metodoPago" class="block text-[10px] font-medium text-[#6B665E] mb-0.5">Método de Pago</label>
+            <select id="metodoPago" onchange="mostrarDatosPago()" class="w-full bg-white border border-[#D8D1C7] rounded-xl px-2.5 py-2 text-[#141413] focus:outline-none focus:border-[#141413]">
+              <option value="Pago Móvil">Pago Móvil</option>
+              <option value="Zelle">Zelle</option>
+              <option value="Efectivo / Divisas">Efectivo / Divisas</option>
+            </select>
+          </div>
         </div>
 
-        <input type="text" id="direccionEnvio" placeholder="Ciudad, Estado o Dirección de Agencia" class="w-full px-3 py-2 bg-[#FAF8F5] border border-[#E8E3DC] rounded-xl text-[#141413] placeholder-[#9A948A] focus:outline-none focus:border-[#141413]">
+        <div>
+          <label for="direccionEnvio" class="block text-[10px] font-medium text-[#6B665E] mb-0.5">Ciudad, Estado o Agencia</label>
+          <input type="text" id="direccionEnvio" placeholder="Ej: Caracas, MRW Chacao" class="w-full px-3 py-2 bg-white border border-[#D8D1C7] rounded-xl text-[#141413] placeholder-[#9A948A] focus:outline-none focus:border-[#141413]">
+        </div>
 
         <div id="campoReferencia">
-          <input type="text" id="referenciaPago" placeholder="Nº de Referencia (opcional antes de confirmar)" class="w-full px-3 py-2 bg-[#FAF8F5] border border-[#E8E3DC] rounded-xl text-[#141413] placeholder-[#9A948A] focus:outline-none focus:border-[#141413]">
+          <label for="referenciaPago" class="block text-[10px] font-medium text-[#6B665E] mb-0.5">Nº de Referencia (opcional)</label>
+          <input type="text" id="referenciaPago" placeholder="Últimos dígitos si ya pagaste" class="w-full px-3 py-2 bg-white border border-[#D8D1C7] rounded-xl text-[#141413] placeholder-[#9A948A] focus:outline-none focus:border-[#141413]">
         </div>
 
         <div id="infoPagoBox" class="p-2.5 rounded-xl bg-[#FAF8F5] border border-[#E8E3DC] text-[11px] space-y-1"></div>
       </div>
 
-      <div class="space-y-1 pt-2.5 border-t border-[#E8E3DC]">
-        <div class="flex justify-between text-[#6B665E]">
-          <span>Subtotal:</span>
-          <span>$<span id="subtotalUSD">0.00</span></span>
+      <!-- TOTALES Y BOTÓN FIJOS SIEMPRE VISIBLES -->
+      <div class="shrink-0 px-4 pt-2.5 pb-[calc(0.85rem+env(safe-area-inset-bottom,0px))] bg-white border-t border-[#E8E3DC] space-y-2 text-xs">
+        <div class="space-y-0.5">
+          <div class="flex justify-between text-[#6B665E]">
+            <span>Subtotal:</span>
+            <span>$<span id="subtotalUSD">0.00</span></span>
+          </div>
+          <div id="filaDescuentoCupon" class="hidden flex justify-between text-[#B8532A] font-semibold">
+            <span>Descuento Cupón VIP:</span>
+            <span>-$<span id="montoDescuentoCupon">0.00</span></span>
+          </div>
+          <div class="flex justify-between text-[#6B665E]">
+            <span>Envío:</span>
+            <span id="costoEnvioText">Cobro en destino</span>
+          </div>
+          <div class="flex justify-between text-base font-semibold text-[#141413] pt-0.5">
+            <span>Total USD:</span>
+            <span>$<span id="totalUSD">0.00</span></span>
+          </div>
+          <div class="flex justify-between text-[11px] text-[#6B665E]">
+            <span>Total en Bs. (BCV):</span>
+            <span><span id="totalBS">0,00</span> Bs.</span>
+          </div>
         </div>
-        <div id="filaDescuentoCupon" class="hidden flex justify-between text-[#B8532A] font-semibold">
-          <span>Descuento Cupón VIP:</span>
-          <span>-$<span id="montoDescuentoCupon">0.00</span></span>
-        </div>
-        <div class="flex justify-between text-[#6B665E]">
-          <span>Envío:</span>
-          <span id="costoEnvioText">Cobro en destino</span>
-        </div>
-        <div class="flex justify-between text-base font-semibold text-[#141413] pt-1">
-          <span>Total Estimado USD:</span>
-          <span>$<span id="totalUSD">0.00</span></span>
-        </div>
-        <div class="flex justify-between text-xs text-[#6B665E]">
-          <span>Total en Bs. (BCV):</span>
-          <span><span id="totalBS">0,00</span> Bs.</span>
-        </div>
-      </div>
 
-      <button onclick="vibrar(); enviarPedidoWhatsApp()" class="w-full bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium py-3 rounded-full transition-all flex items-center justify-center gap-2 cursor-pointer text-xs tracking-wide">
-        <i class="fa-brands fa-whatsapp text-base"></i>
-        <span>Confirmar Pedido por WhatsApp</span>
-      </button>
+        <button onclick="vibrar(); enviarPedidoWhatsApp()" class="w-full bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium py-3 rounded-full transition-all flex items-center justify-center gap-2 cursor-pointer text-xs tracking-wide">
+          <i class="fa-brands fa-whatsapp text-base"></i>
+          <span>Confirmar Pedido por WhatsApp</span>
+        </button>
+      </div>
     </div>
   </div>
 
@@ -824,16 +873,16 @@
   </div>
 
   <!-- BOTÓN VOLVER ARRIBA -->
-  <button id="btnVolverArriba" type="button" onclick="window.scrollTo({ top: 0, behavior: 'smooth' })" class="hidden fixed bottom-20 right-4 sm:bottom-6 sm:right-6 z-40 bg-white/95 hover:bg-[#141413] text-[#141413] hover:text-[#FAF8F5] border border-[#E8E3DC] w-10 h-10 rounded-full shadow-md flex items-center justify-center cursor-pointer transition-all active:scale-95" title="Volver arriba" aria-label="Volver arriba">
+  <button id="btnVolverArriba" type="button" onclick="window.scrollTo({ top: 0, behavior: 'smooth' })" class="hidden fixed bottom-20 right-4 sm:bottom-5 sm:right-5 z-30 bg-white/95 hover:bg-[#141413] text-[#141413] hover:text-[#FAF8F5] border border-[#E8E3DC] w-10 h-10 rounded-full shadow-md flex items-center justify-center cursor-pointer transition-all active:scale-95" title="Volver arriba" aria-label="Volver arriba">
     <i class="fa-solid fa-arrow-up text-xs"></i>
   </button>
 
-  <!-- BOTÓN FLOTANTE DISCRETO WHATSAPP CONCIERGE (SIN PARPADEO INFINITO) -->
-  <div id="floatingWhatsApp" class="fixed bottom-6 left-4 sm:left-6 z-40 group flex items-center transition-all duration-300">
-    <a href="https://wa.me/584127701750?text=%C2%A1Hola%20Maviko!%20Tengo%20una%20consulta%20sobre%20un%20producto." target="_blank" rel="noopener noreferrer" class="relative bg-[#141413] hover:bg-[#B8532A] text-[#FAF8F5] w-12 h-12 sm:w-13 sm:h-13 rounded-full flex items-center justify-center shadow-lg transition-all duration-300 hover:scale-105 active:scale-95 p-3" aria-label="Escríbenos a WhatsApp">
-      <i class="fa-brands fa-whatsapp text-xl sm:text-2xl"></i>
+  <!-- BOTÓN FLOTANTE DISCRETO WHATSAPP CONCIERGE -->
+  <div id="floatingWhatsApp" class="fixed bottom-5 left-4 sm:left-5 z-30 group flex items-center transition-all duration-300">
+    <a href="https://wa.me/584127701750?text=%C2%A1Hola%20Maviko!%20Tengo%20una%20consulta%20sobre%20un%20producto." target="_blank" rel="noopener noreferrer" class="relative bg-[#141413] hover:bg-[#B8532A] text-[#FAF8F5] w-11 h-11 sm:w-12 sm:h-12 rounded-full flex items-center justify-center shadow-lg transition-all duration-300 hover:scale-105 active:scale-95" aria-label="Escríbenos a WhatsApp">
+      <i class="fa-brands fa-whatsapp text-xl"></i>
     </a>
-    <span class="absolute left-14 bg-white border border-[#E8E3DC] text-[#141413] text-xs font-medium px-3 py-1.5 rounded-full shadow-md opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity whitespace-nowrap ml-2">
+    <span class="hidden sm:inline-block absolute left-14 bg-white border border-[#E8E3DC] text-[#141413] text-xs font-medium px-3 py-1.5 rounded-full shadow-md opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity whitespace-nowrap ml-1">
       Asesoría por WhatsApp
     </span>
   </div>
@@ -841,8 +890,8 @@
   <!-- CAPA RESERVADA -->
   <div id="capaNieve" class="hidden pointer-events-none fixed inset-0 z-30 overflow-hidden" aria-hidden="true"></div>
 
-  <!-- FOOTER EDITORIAL -->
-  <footer class="bg-white border-t border-[#E8E3DC] py-8 text-xs text-[#6B665E] mt-auto">
+  <!-- FOOTER EDITORIAL (CON AIRE INFERIOR PARA EVITAR SOLAPAMIENTO CON BOTONES FLOTANTES) -->
+  <footer class="bg-white border-t border-[#E8E3DC] pt-8 pb-24 sm:pb-12 text-xs text-[#6B665E] mt-auto">
     <div class="max-w-6xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-4">
       <div class="flex items-center gap-3 text-center sm:text-left">
         <span class="font-editorial tracking-luxury text-sm text-[#141413] uppercase">MAVIKO</span>

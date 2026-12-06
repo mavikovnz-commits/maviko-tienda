@@ -255,6 +255,21 @@ function toggleSoloFavoritos() {
   }
 }
 
+function toggleFiltrosMovil() {
+  vibrar();
+  const box = document.getElementById('contenedorControlesFiltro');
+  const btn = document.getElementById('btnToggleFiltrosMovil');
+  if (!box) return;
+  const estabaOculto = box.classList.contains('hidden');
+  box.classList.toggle('hidden', !estabaOculto);
+  box.classList.toggle('flex', estabaOculto);
+  if (btn) {
+    btn.setAttribute('aria-expanded', estabaOculto ? 'true' : 'false');
+    btn.classList.toggle('border-[#141413]', estabaOculto);
+    btn.classList.toggle('bg-[#F2EFE9]', estabaOculto);
+  }
+}
+
 function toggleSoloInmediata() {
   vibrar();
   soloInmediata = !soloInmediata;
@@ -717,7 +732,7 @@ function renderCarruselOfertas() {
     return `
       <button type="button" data-action="detalle" data-id="${escapeHTML(p.id)}" class="snap-start shrink-0 w-44 sm:w-48 bg-white border border-[#E8E3DC] hover:border-[#B8532A]/60 rounded-2xl p-2.5 text-left transition-all cursor-pointer flex flex-col justify-between gap-2 group">
         <div class="h-32 rounded-xl bg-[#F2EFE9] relative flex items-center justify-center p-2 overflow-hidden">
-          <img src="${escapeHTML(p.imagen || IMAGEN_RESPALDO)}" alt="${escapeHTML(p.nombre)}" loading="lazy" onerror="this.src='${IMAGEN_RESPALDO}'" class="max-w-full max-h-full object-contain group-hover:scale-105 transition-transform duration-300">
+          <img src="${escapeHTML(p.imagen || IMAGEN_RESPALDO)}" alt="${escapeHTML(p.nombre)}" loading="lazy" onerror="this.src='${IMAGEN_RESPALDO}'" class="product-photo max-w-full max-h-full object-contain group-hover:scale-105 transition-transform duration-300">
           <span class="absolute top-2 left-2 bg-[#B8532A] text-white text-[9px] font-semibold px-2 py-0.5 rounded-full">-${pct}%</span>
         </div>
         <div class="space-y-0.5 px-0.5">
@@ -991,6 +1006,11 @@ function renderFiltrosActivos() {
     chips.push(`<button type="button" onclick="toggleSoloFavoritos()" class="${chipClass}"><span>Favoritos</span><i class="fa-solid fa-xmark text-[#6B665E]"></i></button>`);
   }
 
+  const dotMovil = document.getElementById('dotFiltrosMovil');
+  if (dotMovil) {
+    dotMovil.classList.toggle('hidden', chips.length === 0);
+  }
+
   if (chips.length > 0) {
     chips.push(`<button type="button" onclick="compartirEnlaceFiltro()" class="bg-white hover:border-[#141413] text-[#141413] border border-[#E8E3DC] px-2.5 py-0.5 rounded-full text-[10px] font-medium flex items-center gap-1 cursor-pointer transition-colors" title="Copiar enlace directo de esta selección"><i class="fa-solid fa-share-nodes text-[#B8532A]"></i> Compartir</button>`);
     chips.push(`<button type="button" onclick="resetearTodosLosFiltros()" class="text-[10px] text-[#6B665E] hover:text-[#141413] underline underline-offset-2 cursor-pointer ml-1">Limpiar</button>`);
@@ -1187,8 +1207,8 @@ function renderProductos(lista) {
 
     card.innerHTML = `
       <div>
-        <div class="aspect-[4/5] bg-[#F2EFE9] overflow-hidden relative cursor-pointer flex items-center justify-center p-3" data-action="detalle" data-id="${safeId}">
-          <img src="${safeImg}" alt="${safeNombre}" loading="lazy" decoding="async" onerror="this.onerror=null; this.src='${IMAGEN_RESPALDO}';" class="max-w-full max-h-full object-contain group-hover:scale-105 transition-transform duration-500">
+        <div class="aspect-square sm:aspect-[4/5] bg-[#F2EFE9] overflow-hidden relative cursor-pointer flex items-center justify-center p-3" data-action="detalle" data-id="${safeId}">
+          <img src="${safeImg}" alt="${safeNombre}" loading="lazy" decoding="async" onerror="this.onerror=null; this.src='${IMAGEN_RESPALDO}';" class="product-photo max-w-full max-h-full object-contain group-hover:scale-105 transition-transform duration-500">
 
           <div class="absolute top-2.5 left-2.5 z-10 pointer-events-none">
             ${badgePrincipal}
@@ -1203,7 +1223,7 @@ function renderProductos(lista) {
 
         <div class="p-3 sm:p-4 pb-1 space-y-1">
           <p class="text-[9px] sm:text-[10px] tracking-eyebrow font-semibold uppercase text-[#B8532A] truncate">${safeMarcaOCat}</p>
-          <h3 class="font-medium text-[#141413] text-xs sm:text-sm cursor-pointer hover:text-[#B8532A] transition-colors line-clamp-2 sm:line-clamp-1 leading-snug" data-action="detalle" data-id="${safeId}">${safeNombre}</h3>
+          <h3 class="font-medium text-[#141413] text-xs sm:text-sm cursor-pointer hover:text-[#B8532A] transition-colors line-clamp-2 min-h-[2.25rem] leading-snug" data-action="detalle" data-id="${safeId}">${safeNombre}</h3>
           ${textoTallas}
         </div>
       </div>
@@ -1648,7 +1668,7 @@ function abrirDetalleProducto(id, pushHist = true) {
   fotosModalActuales.forEach((imgUrl, idx) => {
     const thumb = document.createElement('div');
     thumb.className = `w-14 h-14 rounded-xl border flex items-center justify-center p-1 bg-[#F2EFE9] cursor-pointer transition-all shrink-0 ${idx === 0 ? 'border-[#141413] ring-2 ring-[#141413]/15' : 'border-[#E8E3DC] hover:border-[#9A948A]'}`;
-    thumb.innerHTML = `<img src="${escapeHTML(imgUrl)}" loading="lazy" onerror="this.src='${IMAGEN_RESPALDO}'" class="max-w-full max-h-full object-contain pointer-events-none">`;
+    thumb.innerHTML = `<img src="${escapeHTML(imgUrl)}" loading="lazy" onerror="this.src='${IMAGEN_RESPALDO}'" class="product-photo max-w-full max-h-full object-contain pointer-events-none">`;
     thumb.onclick = () => seleccionarFotoModalPorIndice(idx);
     galeria.appendChild(thumb);
   });
@@ -1750,8 +1770,8 @@ function renderProductosRelacionados(prodActual) {
   seccion.classList.remove('hidden');
   grid.innerHTML = candidatos.map(r => `
     <button type="button" data-action="detalle" data-id="${escapeHTML(r.id)}" class="bg-white hover:border-[#141413] border border-[#E8E3DC] rounded-xl p-2 text-left transition-all cursor-pointer flex flex-col justify-between gap-1.5 group">
-      <div class="h-20 rounded-lg bg-[#F2EFE9] flex items-center justify-center p-1.5 overflow-hidden">
-        <img src="${escapeHTML(r.imagen || IMAGEN_RESPALDO)}" alt="${escapeHTML(r.nombre)}" loading="lazy" onerror="this.src='${IMAGEN_RESPALDO}'" class="max-w-full max-h-full object-contain group-hover:scale-105 transition-transform duration-200">
+      <div class="h-24 rounded-lg bg-[#F2EFE9] flex items-center justify-center p-2 overflow-hidden">
+        <img src="${escapeHTML(r.imagen || IMAGEN_RESPALDO)}" alt="${escapeHTML(r.nombre)}" loading="lazy" onerror="this.src='${IMAGEN_RESPALDO}'" class="product-photo max-w-full max-h-full object-contain group-hover:scale-105 transition-transform duration-200">
       </div>
       <div>
         <p class="text-[11px] font-medium text-[#141413] line-clamp-1">${escapeHTML(r.nombre)}</p>
@@ -2078,11 +2098,24 @@ function actualizarCarritoUI() {
   if (!listContainer) return;
   listContainer.innerHTML = '';
 
+  const checkoutFooter = document.getElementById('cartCheckoutFooter');
+  const boxMetaEnvio = document.getElementById('boxMetaEnvio');
+  if (checkoutFooter) checkoutFooter.classList.toggle('hidden', carrito.length === 0);
+  if (boxMetaEnvio) boxMetaEnvio.classList.toggle('hidden', carrito.length === 0);
+
   if (carrito.length === 0) {
     listContainer.innerHTML = `
-      <div class="text-center py-16 text-[#9A948A] space-y-2">
-        <i class="fa-solid fa-bag-shopping text-3xl mb-2 text-[#D4CCC0]"></i>
-        <p class="text-sm font-medium text-[#6B665E]">Tu bolsa está vacía</p>
+      <div class="text-center py-20 px-4 text-[#9A948A] space-y-3">
+        <div class="w-14 h-14 mx-auto rounded-full bg-white border border-[#E8E3DC] flex items-center justify-center text-[#B8532A]">
+          <i class="fa-solid fa-bag-shopping text-xl"></i>
+        </div>
+        <div class="space-y-1">
+          <p class="font-editorial text-lg text-[#141413]">Tu bolsa está vacía</p>
+          <p class="text-xs text-[#6B665E]">Explora nuestra selección 100% original y agrega tus favoritos.</p>
+        </div>
+        <button type="button" onclick="toggleCarrito(false)" class="bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] text-xs font-medium px-5 py-2.5 rounded-full cursor-pointer transition-colors">
+          Explorar colección
+        </button>
       </div>
     `;
   } else {
@@ -2099,7 +2132,7 @@ function actualizarCarritoUI() {
       itemEl.innerHTML = `
         <div class="flex items-center gap-3 min-w-0">
           <div class="w-16 h-16 bg-[#F2EFE9] rounded-xl border border-[#E8E3DC] flex items-center justify-center p-1.5 shrink-0">
-            <img src="${safeImg}" onerror="this.src='${IMAGEN_RESPALDO}'" class="max-w-full max-h-full object-contain">
+            <img src="${safeImg}" onerror="this.src='${IMAGEN_RESPALDO}'" class="product-photo max-w-full max-h-full object-contain">
           </div>
           <div class="space-y-1 min-w-0">
             <h4 class="font-medium text-xs text-[#141413] leading-snug">${safeNombre} ${textoTalla}</h4>
@@ -2907,7 +2940,7 @@ function aplicarTemaTemporada() {
   const badge = document.getElementById('badgeTemporada');
   if (badge) {
     badge.textContent = cfg.badge;
-    badge.className = `inline-flex items-center gap-1 text-[10px] tracking-wider uppercase font-medium px-2.5 py-0.5 rounded-full border ${cfg.badgeClass}`;
+    badge.className = `hidden sm:inline-flex items-center gap-1 text-[10px] tracking-wider uppercase font-medium px-2.5 py-0.5 rounded-full border ${cfg.badgeClass}`;
   }
 
   const subtitulo = document.getElementById('subtituloMarca');
@@ -2917,9 +2950,12 @@ function aplicarTemaTemporada() {
 
   const marquee = document.getElementById('textoMarquee');
   if (marquee && Array.isArray(cfg.mensajes)) {
-    marquee.innerHTML = cfg.mensajes
-      .map(m => `<span>${escapeHTML(m)}</span>`)
-      .join('<span class="text-[#D4CCC0]">·</span>');
+    const bp = ['', 'hidden sm:inline', 'hidden md:inline', 'hidden lg:inline'];
+    marquee.innerHTML = cfg.mensajes.map((m, idx) => {
+      const vis = bp[idx] || 'hidden lg:inline';
+      const sep = idx > 0 ? `<span class="${vis} text-[#D4CCC0]">·</span>` : '';
+      return `${sep}<span class="${vis} ${idx === 0 ? 'truncate' : ''}">${escapeHTML(m)}</span>`;
+    }).join('');
   }
 }
 
