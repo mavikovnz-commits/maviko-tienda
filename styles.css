@@ -1,16 +1,39 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Playfair+Display:ital,wght@0,400;0,500;0,600;1,400&display=swap');
 
 :root {
-  color-scheme: dark;
+  color-scheme: light;
+  --maviko-bg: #FAF8F5;
+  --maviko-surface: #FFFFFF;
+  --maviko-studio: #F2EFE9;
+  --maviko-ink: #141413;
+  --maviko-muted: #6B665E;
+  --maviko-subtle: #9A948A;
+  --maviko-border: #E8E3DC;
+  --maviko-accent: #B8532A;
+  --maviko-accent-hover: #9C421E;
 }
 
 body {
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  background-color: var(--maviko-bg);
+  color: var(--maviko-ink);
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
+.font-editorial {
+  font-family: 'Playfair Display', 'Didot', 'Bodoni MT', Georgia, serif;
+}
+
+.tracking-luxury {
+  letter-spacing: 0.26em;
+}
+
+.tracking-eyebrow {
+  letter-spacing: 0.16em;
+}
+
 .cart-drawer {
-  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 0.32s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .zoom-container {
@@ -20,7 +43,7 @@ body {
 }
 
 .zoom-image {
-  transition: transform 0.15s ease-out;
+  transition: transform 0.16s ease-out;
   transform-origin: center center;
 }
 
@@ -30,16 +53,16 @@ body {
 }
 
 ::-webkit-scrollbar-track {
-  background: #09090b;
+  background: #FAF8F5;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #27272a;
+  background: #D6CFC5;
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #ea580c;
+  background: #B8532A;
 }
 
 .no-scrollbar::-webkit-scrollbar {
@@ -51,34 +74,20 @@ body {
   scrollbar-width: none;
 }
 
-@keyframes marquee {
-  0% { transform: translateX(0%); }
-  100% { transform: translateX(-50%); }
-}
-
-.animate-marquee {
-  display: inline-flex;
-  animation: marquee 28s linear infinite;
-}
-
-.animate-marquee:hover {
-  animation-play-state: paused;
-}
-
 @keyframes shimmer {
   0% { background-position: -200% 0; }
   100% { background-position: 200% 0; }
 }
 
 .skeleton-box {
-  background: linear-gradient(90deg, #18181b 25%, #27272a 50%, #18181b 75%);
+  background: linear-gradient(90deg, #F2EFE9 25%, #E8E3DC 50%, #F2EFE9 75%);
   background-size: 200% 100%;
   animation: shimmer 1.5s infinite;
 }
 
 @keyframes heartPop {
   0% { transform: scale(1); }
-  40% { transform: scale(1.3); }
+  40% { transform: scale(1.28); }
   100% { transform: scale(1); }
 }
 
@@ -87,12 +96,12 @@ body {
 }
 
 .product-card {
-  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.22s ease, box-shadow 0.22s ease;
+  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.25s ease, box-shadow 0.3s ease;
 }
 
 .product-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 12px 30px -12px rgba(234, 88, 12, 0.22);
+  transform: translateY(-3px);
+  box-shadow: 0 18px 38px -18px rgba(20, 20, 19, 0.14);
 }
 
 @keyframes dropdownIn {
@@ -110,77 +119,33 @@ body {
   animation: dropdownIn 0.16s ease-out;
 }
 
-/* ======================== TEMAS DE TEMPORADA AUTOMÁTICOS ======================== */
-
-@keyframes festiveLights {
-  0%, 100% { opacity: 0.75; filter: brightness(1); }
-  50% { opacity: 1; filter: brightness(1.35); }
-}
-
-.seasonal-lights {
-  height: 3px;
-  width: 100%;
-  background: repeating-linear-gradient(
-    90deg,
-    #ef4444 0px, #ef4444 12px,
-    #f59e0b 12px, #f59e0b 24px,
-    #10b981 24px, #10b981 36px,
-    #fbbf24 36px, #fbbf24 48px
-  );
-  animation: festiveLights 3.2s ease-in-out infinite;
-}
-
-@keyframes snowFall {
-  0% {
-    transform: translate3d(0, -10vh, 0) rotate(0deg);
-  }
-  100% {
-    transform: translate3d(24px, 108vh, 0) rotate(240deg);
-  }
-}
-
-.snowflake {
-  position: absolute;
-  top: -8vh;
-  color: rgba(255, 255, 255, 0.38);
-  user-select: none;
-  pointer-events: none;
-  will-change: transform;
-  animation-name: snowFall;
-  animation-timing-function: linear;
-  animation-iteration-count: infinite;
-}
+/* ======================== MATICES EDITORIALES DE TEMPORADA (SUTILES) ======================== */
 
 body[data-tema="navidad"] {
-  background-image: radial-gradient(circle at top center, rgba(185, 28, 28, 0.14), transparent 46%);
+  background-image: radial-gradient(circle at top right, rgba(184, 83, 42, 0.06), transparent 45%);
 }
 
 body[data-tema="sanvalentin"] {
-  background-image: radial-gradient(circle at top center, rgba(225, 29, 72, 0.14), transparent 46%);
+  background-image: radial-gradient(circle at top right, rgba(190, 18, 60, 0.05), transparent 45%);
 }
 
 body[data-tema="madres"] {
-  background-image: radial-gradient(circle at top center, rgba(192, 38, 211, 0.13), transparent 46%);
+  background-image: radial-gradient(circle at top right, rgba(184, 83, 42, 0.06), transparent 45%);
 }
 
 body[data-tema="padres"] {
-  background-image: radial-gradient(circle at top center, rgba(37, 99, 235, 0.14), transparent 46%);
+  background-image: radial-gradient(circle at top right, rgba(20, 20, 19, 0.04), transparent 45%);
 }
 
 body[data-tema="halloween"] {
-  background-image: radial-gradient(circle at top center, rgba(147, 51, 234, 0.16), transparent 46%);
+  background-image: radial-gradient(circle at top right, rgba(184, 83, 42, 0.07), transparent 45%);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-marquee,
   .skeleton-box,
   .animate-pulse,
-  .animate-ping,
-  .seasonal-lights,
-  .snowflake {
+  .product-card {
     animation: none !important;
-  }
-  #capaNieve {
-    display: none !important;
+    transition: none !important;
   }
 }

@@ -1,10 +1,11 @@
-const CACHE_NAME = 'maviko-cache-v18';
+const CACHE_NAME = 'maviko-cache-v20';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
   './styles.css',
   './app.js',
   './manifest.json',
+  './maviko-monogram.svg',
   './icon-192.png',
   './icon-512.png',
   './icon-maskable-512.png',

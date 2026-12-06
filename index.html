@@ -3,31 +3,32 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>Maviko | Tienda Oficial</title>
-  <meta name="description" content="Calzado, bolsos, skincare y accesorios 100% originales en Venezuela. Precios en USD y Bolívares a tasa oficial BCV con envíos por MRW, Zoom y Tealca.">
+  <title>MAVIKO | Tienda Oficial</title>
+  <meta name="description" content="Calzado, bolsos, skincare, fragancias y accesorios 100% originales en Venezuela. Precios en USD y Bolívares a tasa oficial BCV con envíos por MRW, Zoom y Tealca.">
   <link rel="canonical" href="https://maviko-tienda.vercel.app/">
 
   <!-- VISTA PREVIA PARA REDES / WHATSAPP / INSTAGRAM -->
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://maviko-tienda.vercel.app/">
-  <meta property="og:site_name" content="Maviko">
-  <meta property="og:title" content="Maviko | Tienda Oficial">
-  <meta property="og:description" content="Calzado, bolsos, skincare y accesorios 100% originales en Venezuela. Envíos a todo el país.">
-  <meta property="og:image" content="https://i.ibb.co/ymDcp5tf/logo.jpg">
+  <meta property="og:site_name" content="MAVIKO">
+  <meta property="og:title" content="MAVIKO | Tienda Oficial">
+  <meta property="og:description" content="Calzado, bolsos, skincare, fragancias y accesorios 100% originales con envíos en toda Venezuela.">
+  <meta property="og:image" content="https://maviko-tienda.vercel.app/logo.jpg">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Maviko | Tienda Oficial">
-  <meta name="twitter:description" content="Calzado, bolsos, skincare y accesorios 100% originales.">
-  <meta name="twitter:image" content="https://i.ibb.co/ymDcp5tf/logo.jpg">
+  <meta name="twitter:title" content="MAVIKO | Tienda Oficial">
+  <meta name="twitter:description" content="Calzado, bolsos, skincare y accesorios 100% originales en Venezuela.">
+  <meta name="twitter:image" content="https://maviko-tienda.vercel.app/logo.jpg">
 
   <!-- ÍCONOS Y SOPORTE PWA (ANDROID & iOS) -->
+  <link rel="icon" type="image/svg+xml" href="./maviko-monogram.svg">
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
   <link rel="manifest" href="./manifest.json">
-  <meta name="theme-color" content="#ea580c">
+  <meta name="theme-color" content="#FAF8F5">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="Maviko">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="MAVIKO">
 
   <!-- PRECONNECT PARA CARGA MÁS RÁPIDA -->
   <link rel="preconnect" href="https://docs.google.com">
@@ -61,133 +62,129 @@
     </script>
   -->
 </head>
-<body class="bg-zinc-950 text-zinc-100 min-h-screen flex flex-col font-sans antialiased selection:bg-orange-500 selection:text-white relative">
+<body class="bg-[#FAF8F5] text-[#141413] min-h-screen flex flex-col font-sans antialiased selection:bg-[#B8532A] selection:text-white relative">
 
-  <!-- BARRA SUPERIOR: TASA BCV, PUNTOS, PAGO MÓVIL Y NOSOTROS -->
-  <div class="bg-black text-white text-xs py-2 px-4 border-b border-zinc-800">
+  <!-- BARRA SUPERIOR EDITORIAL: TASA BCV, PUNTOS, MÉTODOS DE PAGO Y NOSOTROS -->
+  <div class="bg-[#141413] text-[#E7E3DC] text-[11px] py-2 px-4">
     <div class="max-w-6xl mx-auto flex justify-between items-center gap-2">
       <div class="flex items-center gap-2 min-w-0">
-        <span class="bg-emerald-500 w-2 h-2 rounded-full inline-block animate-pulse shrink-0"></span>
-        <span class="truncate">Tasa BCV: <strong><span id="displayTasa">Cargando...</span> Bs/USD</strong></span>
-      </div>
-      <div class="flex items-center gap-2.5 sm:gap-3 text-xs shrink-0">
-        <div class="hidden md:flex items-center gap-1.5 text-zinc-400 text-[11px]" title="Hora habitual en la que el BCV emite la tasa oficial">
-          <i class="fa-regular fa-clock text-orange-400"></i>
+        <span class="bg-[#B8532A] w-1.5 h-1.5 rounded-full inline-block shrink-0"></span>
+        <span class="truncate">Tasa BCV: <strong class="text-white"><span id="displayTasa">Cargando...</span> Bs/USD</strong></span>
+        <span class="hidden lg:inline text-white/25">|</span>
+        <div class="hidden lg:flex items-center gap-1.5 text-[#B7B2A9]" title="Hora habitual en la que el BCV emite la tasa oficial">
+          <i class="fa-regular fa-clock text-[#D8825E]"></i>
           <span>Cierre 17:00:</span>
-          <span id="timerBCV" class="font-mono text-zinc-200 font-bold">--:--:--</span>
+          <span id="timerBCV" class="font-mono text-white font-semibold">--:--:--</span>
         </div>
-        <span class="text-zinc-700 hidden md:inline">|</span>
-        <button onclick="toggleModalPedidos(true)" class="text-amber-400 hover:text-amber-300 font-semibold cursor-pointer flex items-center gap-1 text-[11px] transition-colors">
-          <i class="fa-solid fa-gift"></i> <span class="hidden sm:inline">Mis Puntos y Cupones</span><span class="sm:hidden">Puntos</span>
+      </div>
+
+      <div class="flex items-center gap-3 sm:gap-4 shrink-0">
+        <button onclick="toggleModalPedidos(true)" class="text-[#E2B097] hover:text-white font-medium cursor-pointer flex items-center gap-1 transition-colors">
+          <span class="hidden sm:inline">Club &amp; Puntos</span><span class="sm:hidden">Puntos</span>
         </button>
-        <span class="text-zinc-700">|</span>
-        <button onclick="toggleQRModal(true)" class="text-zinc-300 hover:text-white font-semibold cursor-pointer flex items-center gap-1 text-[11px] transition-colors">
-          <i class="fa-solid fa-qrcode text-orange-400"></i> <span class="hidden sm:inline">Pago Móvil</span><span class="sm:hidden">Pago</span>
+        <span class="text-white/20">·</span>
+        <button onclick="toggleQRModal(true)" class="text-[#E7E3DC] hover:text-white font-medium cursor-pointer underline-offset-4 hover:underline transition-colors">
+          <span class="hidden sm:inline">Métodos de Pago</span><span class="sm:hidden">Pago</span>
         </button>
-        <span class="text-zinc-700">|</span>
-        <button onclick="toggleEmpresaInfo()" class="text-orange-400 hover:text-orange-300 font-semibold cursor-pointer flex items-center gap-1 text-[11px] transition-colors">
-          <i class="fa-solid fa-building-columns"></i> Nosotros
+        <span class="text-white/20">·</span>
+        <button onclick="toggleEmpresaInfo()" class="text-[#E7E3DC] hover:text-white font-medium cursor-pointer transition-colors">
+          Nosotros
         </button>
       </div>
     </div>
   </div>
 
-  <!-- CABECERA CON LOGO, INSTALAR APP, FAVORITOS Y CARRITO -->
-  <header id="headerPrincipal" class="bg-zinc-900/90 backdrop-blur-md border-b border-zinc-800 sticky top-0 z-40">
-    <div class="max-w-6xl mx-auto px-4 py-2.5 flex justify-between items-center gap-2">
-      <div class="flex items-center gap-2.5 min-w-0">
-        <img id="logoPrincipal" src="./icon-192.png" onerror="this.onerror=null; this.src='./logo.jpg';" alt="Logo Maviko" class="w-11 h-11 object-cover rounded-xl border border-orange-500/30 shadow-md shrink-0">
+  <!-- CABECERA BOUTIQUE STICKY -->
+  <header id="headerPrincipal" class="bg-[#FAF8F5]/92 backdrop-blur-md border-b border-[#E8E3DC] sticky top-0 z-40">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex justify-between items-center gap-3">
+      <a href="#top" onclick="window.scrollTo({ top: 0, behavior: 'smooth' }); return false;" class="flex items-center gap-3 min-w-0 group">
+        <img id="logoPrincipal" src="./icon-192.png" onerror="this.onerror=null; this.src='./maviko-monogram.svg';" alt="Monograma MAVIKO" class="w-10 h-10 object-cover rounded-xl border border-[#E8E3DC] bg-[#FAF8F5] shrink-0">
         <div class="min-w-0">
-          <div class="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-            <h1 class="text-lg sm:text-xl font-extrabold tracking-wider text-white uppercase">MAVIKO</h1>
-            <span id="badgeTemporada" class="hidden inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full border"></span>
-            <span class="hidden md:inline-flex items-center gap-1 bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[10px] font-bold px-2 py-0.5 rounded-full">
-              <i class="fa-solid fa-shield-halved"></i> 100% Originales
-            </span>
+          <div class="flex items-center gap-2 flex-wrap">
+            <h1 class="font-editorial text-lg sm:text-xl font-medium tracking-luxury text-[#141413] uppercase leading-none">MAVIKO</h1>
+            <span id="badgeTemporada" class="hidden inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full border"></span>
           </div>
-          <p id="subtituloMarca" class="text-[11px] text-orange-400 font-medium truncate">Grandes cosas en camino</p>
+          <p id="subtituloMarca" class="hidden text-[9px] sm:text-[10px] tracking-eyebrow text-[#B8532A] font-semibold uppercase mt-1 truncate"></p>
         </div>
-      </div>
+      </a>
 
       <div class="flex items-center gap-2 shrink-0">
-        <!-- BOTÓN INSTALAR APP FIJO (NATIVO EN ANDROID/CHROME + GUÍA EN iOS/OTROS) -->
-        <button id="btnInstalarApp" onclick="accionInstalarApp()" class="bg-emerald-600 hover:bg-emerald-500 text-white px-2.5 sm:px-3 py-2 rounded-xl text-xs font-bold transition-all shadow-md shadow-emerald-600/20 active:scale-95 flex items-center gap-1.5 cursor-pointer shrink-0" title="Instalar Maviko App en tu dispositivo">
-          <i id="iconoInstalarApp" class="fa-solid fa-download text-xs"></i>
-          <span id="textoInstalarApp"><span class="sm:hidden">App</span><span class="hidden sm:inline">Instalar App</span></span>
+        <!-- BOTÓN INSTALAR APP DISCRETO -->
+        <button id="btnInstalarApp" onclick="accionInstalarApp()" class="border border-[#E8E3DC] bg-white hover:border-[#141413] text-[#141413] px-2.5 sm:px-3 py-2 rounded-full text-xs font-medium transition-all active:scale-95 flex items-center gap-1.5 cursor-pointer shrink-0" title="Instalar Maviko App en tu dispositivo">
+          <i id="iconoInstalarApp" class="fa-solid fa-arrow-down-to-line fa-download text-[11px] text-[#6B665E]"></i>
+          <span id="textoInstalarApp"><span class="sm:hidden">App</span><span class="hidden sm:inline">App</span></span>
         </button>
 
         <!-- BOTÓN FAVORITOS -->
-        <button id="btnFavoritosHeader" onclick="toggleSoloFavoritos()" class="relative bg-zinc-800 hover:bg-zinc-700 text-zinc-200 px-3 py-2 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer border border-zinc-700 active:scale-95" title="Ver mis productos favoritos" aria-label="Mis favoritos">
-          <i class="fa-solid fa-heart text-rose-400 text-sm"></i>
-          <span id="favCount" class="text-xs font-bold text-zinc-200">0</span>
+        <button id="btnFavoritosHeader" onclick="toggleSoloFavoritos()" class="relative bg-white hover:border-[#141413] text-[#141413] px-3 py-2 rounded-full transition-all flex items-center gap-1.5 cursor-pointer border border-[#E8E3DC] active:scale-95" title="Ver mis productos favoritos" aria-label="Mis favoritos">
+          <i class="fa-regular fa-heart text-[#B8532A] text-sm"></i>
+          <span id="favCount" class="text-xs font-semibold text-[#141413]">0</span>
         </button>
 
-        <!-- BOTÓN CARRITO / ENCARGOS -->
-        <button onclick="vibrar(); toggleCarrito(true)" class="relative bg-orange-600 hover:bg-orange-500 text-white px-3.5 py-2 rounded-xl transition-all flex items-center gap-2 cursor-pointer shadow-lg shadow-orange-600/20 active:scale-95" aria-label="Abrir carrito">
-          <i class="fa-solid fa-basket-shopping text-sm"></i>
-          <span class="hidden sm:inline font-bold text-xs">Carrito</span>
-          <span id="cartCount" class="bg-black text-orange-400 text-xs font-black w-5 h-5 rounded-full flex items-center justify-center border border-orange-500">0</span>
+        <!-- BOTÓN BOLSA / CARRITO -->
+        <button onclick="vibrar(); toggleCarrito(true)" class="relative bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] px-3.5 sm:px-4 py-2 rounded-full transition-all flex items-center gap-2 cursor-pointer active:scale-95" aria-label="Abrir bolsa de compra">
+          <i class="fa-solid fa-bag-shopping text-xs"></i>
+          <span class="hidden sm:inline font-medium text-xs tracking-wide">Bolsa</span>
+          <span id="cartCount" class="bg-[#B8532A] text-white text-[11px] font-bold min-w-[20px] h-5 px-1 rounded-full flex items-center justify-center">0</span>
         </button>
       </div>
     </div>
-    <div id="lucesTemporada" class="hidden seasonal-lights" aria-hidden="true"></div>
+    <div id="lucesTemporada" class="hidden" aria-hidden="true"></div>
   </header>
 
-  <!-- CINTILLO ANIMADO (ADAPTABLE AUTOMÁTICAMENTE SEGÚN LA FECHA) -->
-  <div id="cintilloTemporada" class="bg-gradient-to-r from-orange-600 via-amber-600 to-orange-600 text-white text-[11px] font-bold py-1.5 overflow-hidden whitespace-nowrap border-b border-orange-500/30">
-    <div id="textoMarquee" class="inline-flex gap-8 animate-marquee">
-      <span>🔥 ENVÍOS A TODA VENEZUELA (MRW, ZOOM, TEALCA)</span>
-      <span>🎁 GANA PUNTOS Y CUPONES DE REGALO EN CADA COMPRA</span>
-      <span>✨ PRODUCTOS 100% ORIGINALES</span>
-      <span>💵 TASA OFICIAL BCV GARANTIZADA</span>
-      <span>🔥 ENVÍOS A TODA VENEZUELA (MRW, ZOOM, TEALCA)</span>
-      <span>🎁 GANA PUNTOS Y CUPONES DE REGALO EN CADA COMPRA</span>
-      <span>✨ PRODUCTOS 100% ORIGINALES</span>
-      <span>💵 TASA OFICIAL BCV GARANTIZADA</span>
+  <!-- FRANJA EDITORIAL SUTIL (ESTÁTICA, SIN EMOJIS NI MARQUEE) -->
+  <div id="cintilloTemporada" class="bg-[#F2EFE9] text-[#6B665E] text-[10px] sm:text-[11px] tracking-eyebrow uppercase py-2 px-4 border-b border-[#E8E3DC] text-center">
+    <div id="textoMarquee" class="max-w-6xl mx-auto flex flex-wrap items-center justify-center gap-x-5 gap-y-1 font-medium">
+      <span>100% Piezas Originales</span>
+      <span class="text-[#D4CCC0]">·</span>
+      <span>Envíos Asegurados · MRW · Zoom · Tealca</span>
+      <span class="hidden md:inline text-[#D4CCC0]">·</span>
+      <span class="hidden md:inline">Tasa Oficial BCV</span>
+      <span class="hidden lg:inline text-[#D4CCC0]">·</span>
+      <span class="hidden lg:inline">Maviko Club Puntos</span>
     </div>
   </div>
 
-  <!-- SECCIÓN INSTITUCIONAL -->
-  <section id="seccionEmpresa" class="hidden bg-zinc-900 border-b border-zinc-800 py-6 px-4 transition-all duration-300">
+  <!-- SECCIÓN INSTITUCIONAL (NOSOTROS) -->
+  <section id="seccionEmpresa" class="hidden bg-white border-b border-[#E8E3DC] py-8 px-4 transition-all duration-300">
     <div class="max-w-6xl mx-auto space-y-6">
-      <div class="flex justify-between items-center border-b border-zinc-800 pb-3">
+      <div class="flex justify-between items-center border-b border-[#E8E3DC] pb-4">
         <div>
-          <h2 class="text-lg font-bold text-white flex items-center gap-2">
-            <i class="fa-solid fa-shield-halved text-orange-400"></i> Sobre Maviko
-          </h2>
-          <p class="text-xs text-zinc-400">Compromiso, autenticidad y compras seguras en toda Venezuela.</p>
+          <p class="text-[10px] tracking-eyebrow uppercase text-[#B8532A] font-semibold">Nuestra Promesa</p>
+          <h2 class="font-editorial text-xl sm:text-2xl font-medium text-[#141413] mt-0.5">Sobre MAVIKO</h2>
+          <p class="text-xs text-[#6B665E] mt-1">Autenticidad verificada, selección original y atención personalizada en toda Venezuela.</p>
         </div>
-        <button onclick="toggleEmpresaInfo()" class="text-zinc-400 hover:text-white p-2 cursor-pointer" aria-label="Cerrar sección Nosotros">
+        <button onclick="toggleEmpresaInfo()" class="text-[#6B665E] hover:text-[#141413] p-2 cursor-pointer" aria-label="Cerrar sección Nosotros">
           <i class="fa-solid fa-xmark text-lg"></i>
         </button>
       </div>
 
       <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-        <div class="bg-zinc-950 p-4 rounded-xl border border-zinc-800 space-y-2">
-          <div class="flex items-center gap-2 text-emerald-400 font-bold text-sm">
-            <i class="fa-solid fa-award"></i>
-            <h3>Productos 100% Originales</h3>
+        <div class="bg-[#FAF8F5] p-5 rounded-2xl border border-[#E8E3DC] space-y-2">
+          <div class="flex items-center gap-2 text-[#141413] font-semibold text-sm">
+            <i class="fa-solid fa-shield-halved text-[#B8532A]"></i>
+            <h3>Autenticidad 100% Garantizada</h3>
           </div>
-          <p class="text-zinc-300 leading-relaxed">
-            Garantizamos la originalidad total de cada artículo que comercializamos en calzado, accesorios, morrales y dermocosmética. Cero réplicas.
+          <p class="text-[#6B665E] leading-relaxed">
+            Cada pieza de calzado, marroquinería, dermocosmética y perfumería es rigurosamente verificada. Cero réplicas, sin excepciones.
           </p>
         </div>
-        <div class="bg-zinc-950 p-4 rounded-xl border border-zinc-800 space-y-2">
-          <div class="flex items-center gap-2 text-amber-400 font-bold text-sm">
-            <i class="fa-solid fa-crown"></i>
+        <div class="bg-[#FAF8F5] p-5 rounded-2xl border border-[#E8E3DC] space-y-2">
+          <div class="flex items-center gap-2 text-[#141413] font-semibold text-sm">
+            <i class="fa-solid fa-crown text-[#B8532A]"></i>
             <h3>Programa Maviko Club</h3>
           </div>
-          <p class="text-zinc-300 leading-relaxed">
-            Acumula 1 punto por cada $1 en compras confirmadas. Al llegar a 50, 100 o 200 puntos desbloqueas cupones de regalo de $3, $8 y $20 USD.
+          <p class="text-[#6B665E] leading-relaxed">
+            Acumula 1 punto por cada $1 en compras confirmadas. Al alcanzar 50, 100 o 200 puntos desbloqueas cupones de $3, $8 y $20 USD.
           </p>
         </div>
-        <div class="bg-zinc-950 p-4 rounded-xl border border-zinc-800 space-y-2">
-          <div class="flex items-center gap-2 text-orange-400 font-bold text-sm">
-            <i class="fa-solid fa-truck-fast"></i>
-            <h3>Despacho Nacional</h3>
+        <div class="bg-[#FAF8F5] p-5 rounded-2xl border border-[#E8E3DC] space-y-2">
+          <div class="flex items-center gap-2 text-[#141413] font-semibold text-sm">
+            <i class="fa-solid fa-box-open text-[#B8532A]"></i>
+            <h3>Despacho Nacional Asegurado</h3>
           </div>
-          <p class="text-zinc-300 leading-relaxed">
-            Envíos asegurados por MRW, Zoom y Tealca con cobro en destino a nivel nacional, además de entregas personales o mensajería local.
+          <p class="text-[#6B665E] leading-relaxed">
+            Envíos protegidos por MRW, Zoom y Tealca con cobro en destino a nivel nacional, además de entregas locales coordinadas.
           </p>
         </div>
       </div>
@@ -195,67 +192,67 @@
   </section>
 
   <!-- CONTENIDO PRINCIPAL -->
-  <main class="max-w-6xl mx-auto px-4 py-5 flex-grow w-full space-y-5">
+  <main class="max-w-6xl mx-auto px-4 py-6 sm:py-8 flex-grow w-full space-y-7">
 
-    <!-- FRANJA COMPACTA DE CLUB VIP, WHATSAPP Y PAGO MÓVIL (PRODUCTOS VISIBLES AL INSTANTE) -->
-    <div class="bg-gradient-to-r from-zinc-900 via-zinc-900 to-zinc-950 text-white rounded-2xl p-3.5 sm:p-4 border border-zinc-800 shadow-lg flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 relative overflow-hidden">
-      <div class="absolute -right-10 -bottom-10 w-36 h-36 bg-orange-600/10 rounded-full blur-2xl pointer-events-none"></div>
+    <!-- HERO EDITORIAL COMPACTO -->
+    <section class="bg-white rounded-3xl border border-[#E8E3DC] px-6 py-7 sm:px-10 sm:py-10 relative overflow-hidden">
+      <div class="absolute right-0 top-0 w-72 h-72 rounded-full pointer-events-none" style="background: radial-gradient(circle, rgba(184, 83, 42, 0.09) 0%, transparent 70%); transform: translate(25%, -25%);"></div>
 
-      <div class="flex flex-wrap items-center gap-2 sm:gap-3">
-        <button onclick="toggleClubVIP(true)" class="inline-flex items-center gap-1.5 bg-amber-500 hover:bg-amber-400 text-black text-xs font-extrabold px-3.5 py-2 rounded-xl transition-all shadow-md cursor-pointer active:scale-95">
-          <i class="fa-solid fa-crown"></i> Club VIP (+10 Pts)
-        </button>
-        <a href="https://wa.me/584127701750" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-3.5 py-2 rounded-xl transition-all shadow-md active:scale-95">
-          <i class="fa-brands fa-whatsapp text-sm"></i> WhatsApp
-        </a>
-        <button onclick="toggleEncargoExterno(true)" class="inline-flex items-center gap-1.5 bg-zinc-800 hover:bg-zinc-700 text-amber-300 border border-amber-500/30 text-xs font-bold px-3 py-2 rounded-xl transition-all cursor-pointer active:scale-95">
-          <i class="fa-solid fa-box-open"></i> Encargo Especial
-        </button>
-      </div>
-
-      <div class="flex flex-wrap items-center justify-between lg:justify-end gap-2 bg-black/50 px-3 py-2 rounded-xl border border-zinc-800/80 text-[11px]">
-        <div class="flex items-center gap-2 text-zinc-300">
-          <i class="fa-solid fa-mobile-screen-button text-orange-400"></i>
-          <span><strong>Pago Móvil:</strong> 0102 · V-20.907.946 · 0412-7701750</span>
+      <div class="relative z-10 flex flex-col lg:flex-row lg:items-end lg:justify-between gap-6">
+        <div class="max-w-2xl space-y-3">
+          <div class="inline-flex items-center gap-2.5 text-[10px] tracking-eyebrow font-semibold uppercase text-[#B8532A]">
+            <span class="w-5 h-px bg-[#B8532A] inline-block"></span>
+            <span>100% Originales · Venezuela</span>
+          </div>
+          <h2 class="font-editorial text-2xl sm:text-4xl font-normal text-[#141413] leading-tight">
+            Estilo original,<br class="hidden sm:inline"> elegido para durar.
+          </h2>
+          <p class="text-xs sm:text-sm text-[#6B665E] leading-relaxed max-w-xl">
+            Calzado, bolsos, skincare y fragancias 100% auténticas con disponibilidad inmediata, encargos exclusivos y cálculo transparente a tasa oficial BCV.
+          </p>
         </div>
-        <div class="flex items-center gap-1.5">
-          <button onclick="toggleQRModal(true)" class="bg-zinc-800 hover:bg-zinc-700 text-zinc-200 px-2 py-1 rounded-lg text-[10px] font-bold border border-zinc-700 transition-all flex items-center gap-1 cursor-pointer">
-            <i class="fa-solid fa-qrcode text-orange-400"></i> QR
+
+        <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button type="button" onclick="toggleSoloInmediata(); document.getElementById('barraCatalogo')?.scrollIntoView({ behavior: 'smooth', block: 'start' });" class="bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] text-xs font-medium tracking-wide px-5 py-2.5 rounded-full transition-all cursor-pointer active:scale-95">
+            Entrega Inmediata
           </button>
-          <button onclick="copiarDatosPagoMovil(this)" class="bg-zinc-800 hover:bg-zinc-700 text-zinc-200 px-2 py-1 rounded-lg text-[10px] font-bold border border-zinc-700 transition-all flex items-center gap-1 cursor-pointer">
-            <i class="fa-regular fa-copy text-orange-400"></i> <span>Copiar</span>
+          <button type="button" onclick="toggleEncargoExterno(true)" class="bg-transparent hover:bg-[#F2EFE9] text-[#141413] border border-[#D8D1C7] text-xs font-medium tracking-wide px-5 py-2.5 rounded-full transition-all cursor-pointer active:scale-95">
+            Encargo Especial
+          </button>
+          <button type="button" onclick="toggleClubVIP(true)" class="bg-[#FAF8F5] hover:bg-[#F2EFE9] text-[#B8532A] border border-[#E8E3DC] text-xs font-semibold px-4 py-2.5 rounded-full transition-all cursor-pointer active:scale-95 flex items-center gap-1.5">
+            <i class="fa-solid fa-crown text-[10px]"></i> Club VIP (+10 Pts)
           </button>
         </div>
       </div>
-    </div>
+    </section>
 
-    <!-- CARRUSEL COMPACTO DE OFERTAS FLASH (SOLO APARECE SI HAY DESCUENTOS ACTIVOS) -->
-    <section id="seccionOfertasFlash" class="hidden space-y-2.5">
-      <div class="flex items-center justify-between">
-        <h2 class="text-xs sm:text-sm font-extrabold text-white flex items-center gap-2 uppercase tracking-wide">
-          <span class="bg-rose-600/20 text-rose-400 border border-rose-500/40 px-2 py-0.5 rounded-lg text-[10px]">🔥 Ofertas</span>
-          <span>Rebajas Destacadas</span>
-        </h2>
-        <button type="button" onclick="verSoloOfertas()" class="text-[11px] font-bold text-orange-400 hover:text-orange-300 cursor-pointer flex items-center gap-1">
+    <!-- CARRUSEL COMPACTO DE OFERTAS DESTACADAS (SOLO APARECE SI HAY DESCUENTOS ACTIVOS) -->
+    <section id="seccionOfertasFlash" class="hidden space-y-3">
+      <div class="flex items-baseline justify-between">
+        <div>
+          <p class="text-[10px] tracking-eyebrow uppercase text-[#B8532A] font-semibold">Selección Privada</p>
+          <h2 class="font-editorial text-lg sm:text-xl text-[#141413]">Oportunidades Destacadas</h2>
+        </div>
+        <button type="button" onclick="verSoloOfertas()" class="text-xs font-medium text-[#141413] hover:text-[#B8532A] cursor-pointer flex items-center gap-1.5 transition-colors">
           <span>Ver todas</span> <i class="fa-solid fa-arrow-right text-[10px]"></i>
         </button>
       </div>
-      <div id="carruselOfertas" class="flex gap-3 overflow-x-auto pb-2 no-scrollbar snap-x snap-mandatory"></div>
+      <div id="carruselOfertas" class="flex gap-3.5 overflow-x-auto pb-2 no-scrollbar snap-x snap-mandatory"></div>
     </section>
 
     <!-- BUSCADOR INTELIGENTE, DESPLEGABLES DE CATEGORÍAS, MARCAS, TALLAS Y PRESUPUESTO -->
-    <div id="barraCatalogo" class="space-y-3 scroll-mt-20">
+    <div id="barraCatalogo" class="space-y-3.5 scroll-mt-24">
       <div class="flex flex-col lg:flex-row gap-2.5 justify-between">
         <div class="relative flex-grow lg:max-w-md">
-          <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500 text-xs"></i>
+          <i class="fa-solid fa-magnifying-glass absolute left-4 top-1/2 -translate-y-1/2 text-[#9A948A] text-xs"></i>
           <input
             type="text"
             id="searchInput"
             oninput="manejarInputBusqueda()"
-            placeholder="Buscar (ej. zapatos hombre, bolsos, skincare, SKU)..."
-            class="w-full bg-zinc-900 border border-zinc-800 rounded-xl pl-9 pr-9 py-2.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-orange-500 transition-colors"
+            placeholder="Buscar calzado, bolsos, skincare, marca o referencia..."
+            class="w-full bg-white border border-[#E8E3DC] rounded-full pl-10 pr-9 py-2.5 text-xs text-[#141413] placeholder-[#9A948A] focus:outline-none focus:border-[#141413] transition-colors"
           >
-          <button id="btnLimpiarBusqueda" onclick="limpiarBusqueda()" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white p-1 cursor-pointer" aria-label="Limpiar búsqueda">
+          <button id="btnLimpiarBusqueda" onclick="limpiarBusqueda()" class="hidden absolute right-3 top-1/2 -translate-y-1/2 text-[#9A948A] hover:text-[#141413] p-1 cursor-pointer" aria-label="Limpiar búsqueda">
             <i class="fa-solid fa-circle-xmark text-sm"></i>
           </button>
         </div>
@@ -263,37 +260,37 @@
         <div class="flex flex-wrap items-center gap-2">
           <!-- DESPLEGABLE DE CATEGORÍAS -->
           <div id="dropdownCategorias" class="relative">
-            <button id="btnMenuCategorias" type="button" onclick="toggleMenuCategorias()" class="bg-zinc-900 hover:bg-zinc-800 text-zinc-100 border border-zinc-800 rounded-xl px-3 py-2.5 text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap">
-              <i class="fa-solid fa-layer-group text-orange-400"></i>
+            <button id="btnMenuCategorias" type="button" onclick="toggleMenuCategorias()" class="bg-white hover:border-[#141413] text-[#141413] border border-[#E8E3DC] rounded-full px-3.5 py-2.5 text-xs font-medium transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap">
+              <i class="fa-solid fa-layer-group text-[#B8532A] text-[11px]"></i>
               <span id="labelCategoriaActiva">Categorías: Todas</span>
-              <i id="chevronCategorias" class="fa-solid fa-chevron-down text-[10px] text-zinc-400 transition-transform duration-200"></i>
+              <i id="chevronCategorias" class="fa-solid fa-chevron-down text-[10px] text-[#9A948A] transition-transform duration-200"></i>
             </button>
 
-            <div id="panelCategorias" class="hidden absolute left-0 mt-2 w-72 sm:w-80 bg-zinc-900/95 backdrop-blur-xl border border-zinc-700/80 rounded-2xl shadow-2xl p-3 z-30 dropdown-panel">
-              <div class="flex items-center justify-between px-1 pb-2 mb-2 border-b border-zinc-800">
-                <span class="text-[11px] font-bold text-zinc-400 uppercase tracking-wider">Selecciona una categoría</span>
-                <button type="button" onclick="filtrarCategoria('todas')" class="text-[11px] text-orange-400 hover:text-orange-300 font-semibold cursor-pointer">Ver todas</button>
+            <div id="panelCategorias" class="hidden absolute left-0 mt-2 w-72 sm:w-80 bg-white/98 backdrop-blur-xl border border-[#E8E3DC] rounded-2xl shadow-xl p-3.5 z-30 dropdown-panel">
+              <div class="flex items-center justify-between px-1 pb-2 mb-2 border-b border-[#E8E3DC]">
+                <span class="text-[10px] font-semibold text-[#6B665E] uppercase tracking-eyebrow">Categorías</span>
+                <button type="button" onclick="filtrarCategoria('todas')" class="text-[11px] text-[#B8532A] hover:underline font-medium cursor-pointer">Ver todas</button>
               </div>
               <div id="contenedorFiltros" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-72 overflow-y-auto pr-1">
-                <button data-cat="todas" class="cat-btn bg-orange-600 text-white px-3 py-2 rounded-xl text-xs font-bold text-left flex items-center justify-between cursor-pointer">
+                <button data-cat="todas" class="cat-btn bg-[#141413] text-[#FAF8F5] px-3 py-2 rounded-xl text-xs font-medium text-left flex items-center justify-between cursor-pointer">
                   <span>Todas</span>
                 </button>
               </div>
             </div>
           </div>
 
-          <!-- DESPLEGABLE / VENTANA FLOTANTE DE MARCAS -->
+          <!-- DESPLEGABLE DE MARCAS -->
           <div id="dropdownMarcas" class="relative hidden">
-            <button id="btnMenuMarcas" type="button" onclick="toggleMenuMarcas()" class="bg-zinc-900 hover:bg-zinc-800 text-zinc-100 border border-zinc-800 rounded-xl px-3 py-2.5 text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap">
-              <i class="fa-solid fa-tags text-amber-400"></i>
+            <button id="btnMenuMarcas" type="button" onclick="toggleMenuMarcas()" class="bg-white hover:border-[#141413] text-[#141413] border border-[#E8E3DC] rounded-full px-3.5 py-2.5 text-xs font-medium transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap">
+              <i class="fa-solid fa-tags text-[#6B665E] text-[11px]"></i>
               <span id="labelMarcaActiva">Marcas</span>
-              <i id="chevronMarcas" class="fa-solid fa-chevron-down text-[10px] text-zinc-400 transition-transform duration-200"></i>
+              <i id="chevronMarcas" class="fa-solid fa-chevron-down text-[10px] text-[#9A948A] transition-transform duration-200"></i>
             </button>
 
-            <div id="panelMarcas" class="hidden absolute left-0 sm:right-0 sm:left-auto mt-2 w-72 sm:w-80 bg-zinc-900/95 backdrop-blur-xl border border-zinc-700/80 rounded-2xl shadow-2xl p-3 z-30 dropdown-panel">
-              <div class="flex items-center justify-between px-1 pb-2 mb-2 border-b border-zinc-800">
-                <span class="text-[11px] font-bold text-zinc-400 uppercase tracking-wider">Marcas 100% Originales</span>
-                <button type="button" onclick="filtrarMarca('todas')" class="text-[11px] text-amber-400 hover:text-amber-300 font-semibold cursor-pointer">Ver todas</button>
+            <div id="panelMarcas" class="hidden absolute left-0 sm:right-0 sm:left-auto mt-2 w-72 sm:w-80 bg-white/98 backdrop-blur-xl border border-[#E8E3DC] rounded-2xl shadow-xl p-3.5 z-30 dropdown-panel">
+              <div class="flex items-center justify-between px-1 pb-2 mb-2 border-b border-[#E8E3DC]">
+                <span class="text-[10px] font-semibold text-[#6B665E] uppercase tracking-eyebrow">Marcas Originales</span>
+                <button type="button" onclick="filtrarMarca('todas')" class="text-[11px] text-[#B8532A] hover:underline font-medium cursor-pointer">Ver todas</button>
               </div>
               <div id="contenedorMarcasPanel" class="grid grid-cols-2 gap-1.5 max-h-72 overflow-y-auto pr-1"></div>
             </div>
@@ -301,28 +298,28 @@
 
           <!-- DESPLEGABLE DE TALLAS DISPONIBLES -->
           <div id="dropdownTallas" class="relative hidden">
-            <button id="btnMenuTallas" type="button" onclick="toggleMenuTallas()" class="bg-zinc-900 hover:bg-zinc-800 text-zinc-100 border border-zinc-800 rounded-xl px-3 py-2.5 text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap">
-              <i class="fa-solid fa-ruler text-sky-400"></i>
+            <button id="btnMenuTallas" type="button" onclick="toggleMenuTallas()" class="bg-white hover:border-[#141413] text-[#141413] border border-[#E8E3DC] rounded-full px-3.5 py-2.5 text-xs font-medium transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap">
+              <i class="fa-solid fa-ruler text-[#6B665E] text-[11px]"></i>
               <span id="labelTallaActiva">Tallas</span>
-              <i id="chevronTallas" class="fa-solid fa-chevron-down text-[10px] text-zinc-400 transition-transform duration-200"></i>
+              <i id="chevronTallas" class="fa-solid fa-chevron-down text-[10px] text-[#9A948A] transition-transform duration-200"></i>
             </button>
 
-            <div id="panelTallas" class="hidden absolute left-0 sm:right-0 sm:left-auto mt-2 w-72 bg-zinc-900/95 backdrop-blur-xl border border-zinc-700/80 rounded-2xl shadow-2xl p-3 z-30 dropdown-panel">
-              <div class="flex items-center justify-between px-1 pb-2 mb-2 border-b border-zinc-800">
-                <span class="text-[11px] font-bold text-zinc-400 uppercase tracking-wider">Tallas con stock hoy</span>
-                <button type="button" onclick="filtrarTalla('todas')" class="text-[11px] text-sky-400 hover:text-sky-300 font-semibold cursor-pointer">Todas</button>
+            <div id="panelTallas" class="hidden absolute left-0 sm:right-0 sm:left-auto mt-2 w-72 bg-white/98 backdrop-blur-xl border border-[#E8E3DC] rounded-2xl shadow-xl p-3.5 z-30 dropdown-panel">
+              <div class="flex items-center justify-between px-1 pb-2 mb-2 border-b border-[#E8E3DC]">
+                <span class="text-[10px] font-semibold text-[#6B665E] uppercase tracking-eyebrow">Tallas en stock</span>
+                <button type="button" onclick="filtrarTalla('todas')" class="text-[11px] text-[#B8532A] hover:underline font-medium cursor-pointer">Todas</button>
               </div>
               <div id="contenedorTallasPanel" class="grid grid-cols-3 gap-1.5 max-h-64 overflow-y-auto pr-1"></div>
             </div>
           </div>
 
           <!-- FILTRO ENTREGA INMEDIATA -->
-          <button id="btnFiltroInmediata" onclick="toggleSoloInmediata()" class="bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-800 rounded-xl px-3 py-2.5 text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap">
-            <i class="fa-solid fa-bolt text-emerald-400"></i> <span>Inmediata</span>
+          <button id="btnFiltroInmediata" onclick="toggleSoloInmediata()" class="bg-white hover:border-[#141413] text-[#141413] border border-[#E8E3DC] rounded-full px-3.5 py-2.5 text-xs font-medium transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap">
+            <span class="w-1.5 h-1.5 rounded-full bg-[#B8532A]"></span> <span>En Stock</span>
           </button>
 
           <!-- FILTRO DE PRESUPUESTO -->
-          <select id="precioSelect" onchange="filtrarProductos()" class="bg-zinc-900 border border-zinc-800 rounded-xl px-2.5 py-2.5 text-xs text-zinc-200 focus:outline-none focus:border-orange-500 cursor-pointer" aria-label="Filtrar por presupuesto">
+          <select id="precioSelect" onchange="filtrarProductos()" class="bg-white border border-[#E8E3DC] rounded-full px-3.5 py-2.5 text-xs text-[#141413] focus:outline-none focus:border-[#141413] cursor-pointer" aria-label="Filtrar por presupuesto">
             <option value="todos">Precio: Todos</option>
             <option value="0-30">Hasta $30</option>
             <option value="30-60">$30 – $60</option>
@@ -331,9 +328,9 @@
           </select>
 
           <!-- ORDENAR POR -->
-          <select id="ordenSelect" onchange="filtrarProductos()" class="bg-zinc-900 border border-zinc-800 rounded-xl px-2.5 py-2.5 text-xs text-zinc-200 focus:outline-none focus:border-orange-500 cursor-pointer flex-grow sm:flex-grow-0" aria-label="Ordenar productos">
+          <select id="ordenSelect" onchange="filtrarProductos()" class="bg-white border border-[#E8E3DC] rounded-full px-3.5 py-2.5 text-xs text-[#141413] focus:outline-none focus:border-[#141413] cursor-pointer flex-grow sm:flex-grow-0" aria-label="Ordenar productos">
             <option value="destacados">Destacados</option>
-            <option value="ofertas">🔥 Solo Ofertas</option>
+            <option value="ofertas">Solo Oportunidades</option>
             <option value="menor-precio">Precio: Menor a Mayor</option>
             <option value="mayor-precio">Precio: Mayor a Menor</option>
           </select>
@@ -342,89 +339,89 @@
 
       <!-- CINTA INTERACTIVA DE MARCAS DESTACADAS -->
       <div id="seccionBarraMarcas" class="hidden flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
-        <span class="text-[10px] font-bold uppercase tracking-wider text-zinc-500 shrink-0 flex items-center gap-1 pr-1">
-          <i class="fa-solid fa-award text-amber-400"></i> Marcas:
+        <span class="text-[10px] font-semibold uppercase tracking-eyebrow text-[#9A948A] shrink-0 pr-1">
+          Marcas:
         </span>
         <div id="barraMarcas" class="flex items-center gap-1.5"></div>
       </div>
 
       <!-- RESUMEN DE RESULTADOS, FILTROS ACTIVOS Y ESTADO DE SINCRONIZACIÓN -->
-      <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
+      <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#6B665E] pt-1">
         <div class="flex flex-wrap items-center gap-2">
-          <span id="contadorResultados">Cargando catálogo...</span>
+          <span id="contadorResultados">Cargando colección...</span>
           <div id="filtrosActivosBar" class="hidden flex flex-wrap items-center gap-1.5"></div>
         </div>
-        <span id="estadoSync" class="inline-flex items-center gap-1.5 text-zinc-500">
-          <i class="fa-solid fa-rotate fa-spin text-[10px] text-orange-400"></i> Sincronizando...
+        <span id="estadoSync" class="inline-flex items-center gap-1.5 text-[#9A948A]">
+          <i class="fa-solid fa-rotate fa-spin text-[10px] text-[#B8532A]"></i> Sincronizando...
         </span>
       </div>
     </div>
 
-    <!-- CUADRÍCULA DE PRODUCTOS (2 COLUMNAS EN MÓVIL, 3 EN TABLET/LAPTOP, 4 EN PANTALLA GRANDE) -->
-    <div id="gridProductos" class="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-5">
-      <div class="bg-zinc-900 border border-zinc-800 rounded-2xl p-2.5 sm:p-4 space-y-2.5"><div class="h-36 sm:h-48 rounded-xl skeleton-box"></div><div class="h-4 w-3/4 rounded skeleton-box"></div><div class="h-9 w-full rounded-xl skeleton-box"></div></div>
-      <div class="bg-zinc-900 border border-zinc-800 rounded-2xl p-2.5 sm:p-4 space-y-2.5"><div class="h-36 sm:h-48 rounded-xl skeleton-box"></div><div class="h-4 w-3/4 rounded skeleton-box"></div><div class="h-9 w-full rounded-xl skeleton-box"></div></div>
-      <div class="bg-zinc-900 border border-zinc-800 rounded-2xl p-2.5 sm:p-4 space-y-2.5"><div class="h-36 sm:h-48 rounded-xl skeleton-box"></div><div class="h-4 w-3/4 rounded skeleton-box"></div><div class="h-9 w-full rounded-xl skeleton-box"></div></div>
-      <div class="bg-zinc-900 border border-zinc-800 rounded-2xl p-2.5 sm:p-4 space-y-2.5"><div class="h-36 sm:h-48 rounded-xl skeleton-box"></div><div class="h-4 w-3/4 rounded skeleton-box"></div><div class="h-9 w-full rounded-xl skeleton-box"></div></div>
+    <!-- CUADRÍCULA DE PRODUCTOS -->
+    <div id="gridProductos" class="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 sm:gap-6">
+      <div class="bg-white border border-[#E8E3DC] rounded-2xl p-3 space-y-3"><div class="aspect-[4/5] rounded-xl skeleton-box"></div><div class="h-3.5 w-2/3 rounded skeleton-box"></div><div class="h-9 w-full rounded-xl skeleton-box"></div></div>
+      <div class="bg-white border border-[#E8E3DC] rounded-2xl p-3 space-y-3"><div class="aspect-[4/5] rounded-xl skeleton-box"></div><div class="h-3.5 w-2/3 rounded skeleton-box"></div><div class="h-9 w-full rounded-xl skeleton-box"></div></div>
+      <div class="bg-white border border-[#E8E3DC] rounded-2xl p-3 space-y-3"><div class="aspect-[4/5] rounded-xl skeleton-box"></div><div class="h-3.5 w-2/3 rounded skeleton-box"></div><div class="h-9 w-full rounded-xl skeleton-box"></div></div>
+      <div class="bg-white border border-[#E8E3DC] rounded-2xl p-3 space-y-3"><div class="aspect-[4/5] rounded-xl skeleton-box"></div><div class="h-3.5 w-2/3 rounded skeleton-box"></div><div class="h-9 w-full rounded-xl skeleton-box"></div></div>
     </div>
 
-    <!-- PAGINACIÓN DEL CATÁLOGO (CAMBIO DE HOJA) -->
+    <!-- PAGINACIÓN DEL CATÁLOGO -->
     <nav id="paginacionCatalogo" class="hidden pt-4 pb-2 flex flex-col items-center gap-2.5" aria-label="Paginación del catálogo"></nav>
   </main>
 
-  <!-- BANNER FLOTANTE DE RETORNO / CARRITO PENDIENTE -->
-  <div id="bannerCarritoPendiente" class="hidden fixed bottom-20 left-4 right-4 sm:left-auto sm:right-6 sm:max-w-md z-40 bg-zinc-900/95 border border-orange-500/50 backdrop-blur-md p-4 rounded-2xl shadow-2xl transition-all duration-500">
+  <!-- BANNER FLOTANTE DE RETORNO / BOLSA PENDIENTE -->
+  <div id="bannerCarritoPendiente" class="hidden fixed bottom-20 left-4 right-4 sm:left-auto sm:right-6 sm:max-w-md z-40 bg-white/95 border border-[#E8E3DC] backdrop-blur-md p-4 rounded-2xl shadow-xl transition-all duration-500">
     <div class="flex items-center justify-between gap-3">
       <div class="flex items-center gap-3">
-        <div class="w-10 h-10 rounded-xl bg-orange-500/20 text-orange-400 flex items-center justify-center shrink-0 text-lg">
-          <i class="fa-solid fa-cart-shopping"></i>
+        <div class="w-10 h-10 rounded-full bg-[#F2EFE9] text-[#B8532A] flex items-center justify-center shrink-0 text-sm">
+          <i class="fa-solid fa-bag-shopping"></i>
         </div>
         <div>
-          <h4 class="text-xs font-bold text-white">¡No olvides tu pedido!</h4>
-          <p class="text-[11px] text-zinc-400">Dejaste productos apartados en tu carrito.</p>
+          <h4 class="text-xs font-semibold text-[#141413]">Tu selección te espera</h4>
+          <p class="text-[11px] text-[#6B665E]">Tienes piezas guardadas en tu bolsa.</p>
         </div>
       </div>
       <div class="flex items-center gap-1.5">
-        <button onclick="toggleCarrito(true); descartarAvisoCarrito();" class="bg-orange-600 hover:bg-orange-500 text-white font-bold text-xs px-3 py-1.5 rounded-xl cursor-pointer">
+        <button onclick="toggleCarrito(true); descartarAvisoCarrito();" class="bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium text-xs px-3.5 py-1.5 rounded-full cursor-pointer">
           Ver
         </button>
-        <button onclick="descartarAvisoCarrito()" class="text-zinc-500 hover:text-white p-1.5 cursor-pointer" aria-label="Descartar aviso">
+        <button onclick="descartarAvisoCarrito()" class="text-[#9A948A] hover:text-[#141413] p-1.5 cursor-pointer" aria-label="Descartar aviso">
           <i class="fa-solid fa-xmark text-sm"></i>
         </button>
       </div>
     </div>
   </div>
 
-  <!-- MODAL DETALLE PRODUCTO (PANTALLA COMPLETA EN MÓVIL + BARRA DE COMPRA FIJA) -->
-  <div id="modalDetalle" onclick="cerrarDetallePorOverlay(event)" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end md:items-center justify-center p-0 md:p-4">
-    <div class="bg-zinc-900 border-0 md:border md:border-zinc-800 rounded-none md:rounded-2xl max-w-3xl w-full h-[100dvh] md:h-auto md:max-h-[92vh] relative shadow-2xl flex flex-col overflow-hidden">
+  <!-- MODAL DETALLE PRODUCTO -->
+  <div id="modalDetalle" onclick="cerrarDetallePorOverlay(event)" class="hidden fixed inset-0 z-50 bg-[#141413]/60 backdrop-blur-sm flex items-end md:items-center justify-center p-0 md:p-4">
+    <div class="bg-[#FAF8F5] border-0 md:border md:border-[#E8E3DC] rounded-none md:rounded-3xl max-w-3xl w-full h-[100dvh] md:h-auto md:max-h-[92vh] relative shadow-2xl flex flex-col overflow-hidden">
 
       <!-- CABECERA FIJA DEL MODAL -->
-      <div class="shrink-0 flex items-center justify-between gap-3 px-4 py-3 sm:px-5 border-b border-zinc-800 bg-zinc-900/95 backdrop-blur-md">
-        <button type="button" onclick="cerrarDetalle()" class="flex items-center gap-2 text-zinc-200 hover:text-white text-xs font-bold cursor-pointer">
-          <i class="fa-solid fa-arrow-left text-orange-400"></i>
-          <span>Volver al catálogo</span>
+      <div class="shrink-0 flex items-center justify-between gap-3 px-4 py-3 sm:px-6 border-b border-[#E8E3DC] bg-[#FAF8F5]/95 backdrop-blur-md">
+        <button type="button" onclick="cerrarDetalle()" class="flex items-center gap-2 text-[#141413] hover:text-[#B8532A] text-xs font-medium cursor-pointer transition-colors">
+          <i class="fa-solid fa-arrow-left text-[11px]"></i>
+          <span>Volver a la colección</span>
         </button>
         <div class="flex items-center gap-1.5">
-          <button id="btnFavoritoModal" onclick="toggleFavoritoModal()" class="bg-zinc-800/90 hover:bg-zinc-700 text-zinc-300 hover:text-rose-400 w-9 h-9 rounded-full flex items-center justify-center cursor-pointer border border-zinc-700 transition-colors" title="Guardar en favoritos" aria-label="Guardar en favoritos">
+          <button id="btnFavoritoModal" onclick="toggleFavoritoModal()" class="bg-white hover:border-[#141413] text-[#6B665E] hover:text-[#B8532A] w-9 h-9 rounded-full flex items-center justify-center cursor-pointer border border-[#E8E3DC] transition-colors" title="Guardar en favoritos" aria-label="Guardar en favoritos">
             <i class="fa-regular fa-heart text-sm"></i>
           </button>
-          <button id="btnCompartirModal" onclick="compartirProductoActual()" class="bg-zinc-800/90 hover:bg-zinc-700 text-zinc-200 hover:text-orange-400 w-9 h-9 rounded-full flex items-center justify-center cursor-pointer border border-zinc-700 transition-colors" title="Compartir producto" aria-label="Compartir producto">
+          <button id="btnCompartirModal" onclick="compartirProductoActual()" class="bg-white hover:border-[#141413] text-[#6B665E] hover:text-[#141413] w-9 h-9 rounded-full flex items-center justify-center cursor-pointer border border-[#E8E3DC] transition-colors" title="Compartir producto" aria-label="Compartir producto">
             <i class="fa-solid fa-share-nodes text-sm"></i>
           </button>
-          <button onclick="cerrarDetalle()" class="bg-zinc-800/90 hover:bg-zinc-700 text-zinc-200 hover:text-white w-9 h-9 rounded-full flex items-center justify-center cursor-pointer border border-zinc-700" aria-label="Cerrar detalle">
+          <button onclick="cerrarDetalle()" class="bg-white hover:border-[#141413] text-[#141413] w-9 h-9 rounded-full flex items-center justify-center cursor-pointer border border-[#E8E3DC] transition-colors" aria-label="Cerrar detalle">
             <i class="fa-solid fa-xmark text-base"></i>
           </button>
         </div>
       </div>
 
       <!-- CONTENIDO DESPLAZABLE DEL MODAL -->
-      <div id="modalDetalleBody" class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6">
+      <div id="modalDetalleBody" class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div class="space-y-3">
             <div
               id="contenedorVisor"
-              class="zoom-container h-64 sm:h-80 rounded-2xl bg-zinc-950 border border-zinc-800 flex items-center justify-center relative p-2 select-none"
+              class="zoom-container h-72 sm:h-80 rounded-2xl bg-[#F2EFE9] border border-[#E8E3DC] flex items-center justify-center relative p-3 select-none"
               onmouseenter="pausarPaseAutomatico()"
               onmouseleave="resetearZoom(); iniciarPaseAutomatico()"
               onmousemove="aplicarZoom(event)"
@@ -433,43 +430,44 @@
               <video id="videoPrincipalModal" controls playsinline class="hidden max-w-full max-h-full object-contain rounded-xl"></video>
 
               <!-- Flechas de navegación de galería -->
-              <button id="btnPrevFoto" onclick="cambiarFotoRelativa(-1)" class="hidden absolute left-2 top-1/2 -translate-y-1/2 bg-black/75 hover:bg-black text-white w-8 h-8 rounded-full flex items-center justify-center border border-zinc-700 cursor-pointer z-10" aria-label="Foto anterior">
+              <button id="btnPrevFoto" onclick="cambiarFotoRelativa(-1)" class="hidden absolute left-2.5 top-1/2 -translate-y-1/2 bg-white/90 hover:bg-white text-[#141413] w-8 h-8 rounded-full flex items-center justify-center border border-[#E8E3DC] shadow-sm cursor-pointer z-10" aria-label="Foto anterior">
                 <i class="fa-solid fa-chevron-left text-xs"></i>
               </button>
-              <button id="btnNextFoto" onclick="cambiarFotoRelativa(1)" class="hidden absolute right-2 top-1/2 -translate-y-1/2 bg-black/75 hover:bg-black text-white w-8 h-8 rounded-full flex items-center justify-center border border-zinc-700 cursor-pointer z-10" aria-label="Foto siguiente">
+              <button id="btnNextFoto" onclick="cambiarFotoRelativa(1)" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 bg-white/90 hover:bg-white text-[#141413] w-8 h-8 rounded-full flex items-center justify-center border border-[#E8E3DC] shadow-sm cursor-pointer z-10" aria-label="Foto siguiente">
                 <i class="fa-solid fa-chevron-right text-xs"></i>
               </button>
 
-              <span id="contadorFotosModal" class="hidden absolute top-2 left-2 bg-black/75 backdrop-blur-sm px-2 py-0.5 rounded-md text-[10px] text-zinc-200 font-semibold border border-zinc-800 pointer-events-none">1 / 1</span>
+              <span id="contadorFotosModal" class="hidden absolute top-2.5 left-2.5 bg-white/90 backdrop-blur-sm px-2.5 py-0.5 rounded-full text-[10px] text-[#141413] font-medium border border-[#E8E3DC] pointer-events-none">1 / 1</span>
 
-              <div id="zoomHint" class="absolute bottom-2 left-2 bg-black/70 backdrop-blur-sm px-2 py-0.5 rounded text-[10px] text-zinc-400 pointer-events-none flex items-center gap-1 border border-zinc-800">
-                <i class="fa-solid fa-magnifying-glass-plus"></i> Desliza para ver fotos · Cursor para lupa
+              <div id="zoomHint" class="absolute bottom-2.5 left-2.5 bg-white/85 backdrop-blur-sm px-2.5 py-1 rounded-full text-[10px] text-[#6B665E] pointer-events-none flex items-center gap-1 border border-[#E8E3DC]">
+                <i class="fa-solid fa-magnifying-glass-plus"></i> Desliza para fotos · Cursor para lupa
               </div>
             </div>
             <div id="galeriaMiniaturas" class="flex gap-2 overflow-x-auto pb-1"></div>
           </div>
 
           <div class="flex flex-col justify-between space-y-4">
-            <div class="space-y-2.5">
+            <div class="space-y-3">
               <div class="flex flex-wrap items-center gap-2">
-                <span id="categoriaModal" class="bg-orange-500/20 text-orange-400 text-[10px] font-bold px-2 py-0.5 rounded-md capitalize border border-orange-500/30"></span>
-                <span id="skuModal" class="text-zinc-500 text-[11px] font-mono"></span>
-                <span id="estadoStockModal" class="bg-emerald-500/10 text-emerald-400 text-[10px] font-bold px-2 py-0.5 rounded-md border border-emerald-500/20">100% Original</span>
+                <span id="categoriaModal" class="text-[10px] tracking-eyebrow font-semibold uppercase text-[#B8532A]"></span>
+                <span class="text-[#D4CCC0]">·</span>
+                <span id="skuModal" class="text-[#9A948A] text-[11px] font-mono"></span>
+                <span id="estadoStockModal" class="bg-white text-[#141413] text-[10px] font-medium px-2.5 py-0.5 rounded-full border border-[#E8E3DC]">100% Original</span>
               </div>
-              <h2 id="tituloModal" class="text-lg sm:text-xl font-bold text-white leading-snug"></h2>
+              <h2 id="tituloModal" class="font-editorial text-xl sm:text-2xl font-normal text-[#141413] leading-snug"></h2>
 
-              <div class="flex items-baseline gap-2 pt-0.5 flex-wrap">
-                <span id="precioAnteriorModal" class="hidden text-sm text-zinc-500 line-through"></span>
-                <span id="precioModalUSD" class="text-2xl font-black text-orange-400"></span>
-                <span id="precioModalBS" class="text-xs text-zinc-400"></span>
+              <div class="flex items-baseline gap-2.5 pt-0.5 flex-wrap">
+                <span id="precioAnteriorModal" class="hidden text-sm text-[#9A948A] line-through"></span>
+                <span id="precioModalUSD" class="text-2xl font-semibold text-[#141413]"></span>
+                <span id="precioModalBS" class="text-xs text-[#6B665E]"></span>
               </div>
 
-              <div id="boxTallasModal" class="pt-3 hidden space-y-2 border-t border-zinc-800">
+              <div id="boxTallasModal" class="pt-3 hidden space-y-2.5 border-t border-[#E8E3DC]">
                 <div class="flex justify-between items-center gap-2">
-                  <span class="text-xs font-bold text-zinc-300">Selecciona tu opción / talla:</span>
-                  <div class="flex items-center gap-2">
-                    <span id="labelTallaSeleccionada" class="text-[11px] font-bold text-orange-400"></span>
-                    <button type="button" onclick="toggleGuiaTallas(true)" class="text-[11px] text-sky-400 hover:text-sky-300 font-semibold flex items-center gap-1 cursor-pointer underline-offset-2 hover:underline">
+                  <span class="text-xs font-semibold text-[#141413]">Selecciona talla / opción:</span>
+                  <div class="flex items-center gap-2.5">
+                    <span id="labelTallaSeleccionada" class="text-[11px] font-semibold text-[#B8532A]"></span>
+                    <button type="button" onclick="toggleGuiaTallas(true)" class="text-[11px] text-[#6B665E] hover:text-[#141413] font-medium flex items-center gap-1 cursor-pointer underline underline-offset-4">
                       <i class="fa-solid fa-ruler-horizontal"></i> Guía de tallas
                     </button>
                   </div>
@@ -477,174 +475,174 @@
                 <div id="gridTallasModal" class="flex flex-wrap gap-2"></div>
               </div>
 
-              <div class="pt-3 border-t border-zinc-800">
-                <div class="flex gap-4 border-b border-zinc-800 text-xs font-bold mb-2">
-                  <button id="tabDescBtn" onclick="cambiarTab('desc')" class="tab-btn text-orange-400 border-b-2 border-orange-500 pb-2 cursor-pointer transition-colors">Descripción</button>
-                  <button id="tabFichaBtn" onclick="cambiarTab('ficha')" class="tab-btn text-zinc-400 hover:text-zinc-200 pb-2 cursor-pointer transition-colors">Ficha Técnica</button>
+              <div class="pt-3 border-t border-[#E8E3DC]">
+                <div class="flex gap-5 border-b border-[#E8E3DC] text-xs font-medium mb-2.5">
+                  <button id="tabDescBtn" onclick="cambiarTab('desc')" class="tab-btn text-[#141413] border-b-2 border-[#B8532A] pb-2 cursor-pointer transition-colors">Descripción</button>
+                  <button id="tabFichaBtn" onclick="cambiarTab('ficha')" class="tab-btn text-[#6B665E] hover:text-[#141413] pb-2 cursor-pointer transition-colors">Detalles</button>
                 </div>
-                <div id="tabDescripcion" class="text-xs text-zinc-300 leading-relaxed max-h-36 overflow-y-auto">
+                <div id="tabDescripcion" class="text-xs text-[#6B665E] leading-relaxed max-h-36 overflow-y-auto">
                   <p id="descModalText"></p>
                 </div>
-                <div id="tabFicha" class="hidden text-xs text-zinc-300 leading-relaxed max-h-36 overflow-y-auto">
+                <div id="tabFicha" class="hidden text-xs text-[#6B665E] leading-relaxed max-h-36 overflow-y-auto">
                   <ul id="fichaModalList" class="list-disc list-inside space-y-1"></ul>
                 </div>
               </div>
 
-              <div class="grid grid-cols-3 gap-1.5 pt-2 text-[10px] text-zinc-400 text-center">
-                <div class="bg-zinc-950 p-1.5 rounded-lg border border-zinc-800">📸 Fotos Reales</div>
-                <div class="bg-zinc-950 p-1.5 rounded-lg border border-zinc-800">📦 Embalaje Seguro</div>
-                <div class="bg-zinc-950 p-1.5 rounded-lg border border-zinc-800">🚚 Envío Asegurado</div>
+              <div class="grid grid-cols-3 gap-2 pt-2 text-[10px] text-[#6B665E] text-center">
+                <div class="bg-white p-2 rounded-xl border border-[#E8E3DC]">100% Auténtico</div>
+                <div class="bg-white p-2 rounded-xl border border-[#E8E3DC]">Embalaje Protegido</div>
+                <div class="bg-white p-2 rounded-xl border border-[#E8E3DC]">Envío Asegurado</div>
               </div>
             </div>
           </div>
         </div>
 
-        <!-- TAMBIÉN TE PUEDE INTERESAR (PRODUCTOS RELACIONADOS) -->
-        <div id="seccionRelacionados" class="hidden pt-4 border-t border-zinc-800 space-y-3">
-          <h3 class="text-xs font-extrabold text-zinc-300 uppercase tracking-wider flex items-center gap-1.5">
-            <i class="fa-solid fa-sparkles text-orange-400"></i> También te puede interesar
+        <!-- TAMBIÉN TE PUEDE INTERESAR -->
+        <div id="seccionRelacionados" class="hidden pt-5 border-t border-[#E8E3DC] space-y-3">
+          <h3 class="text-[11px] font-semibold text-[#6B665E] uppercase tracking-eyebrow">
+            También te puede interesar
           </h3>
-          <div id="gridRelacionados" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5"></div>
+          <div id="gridRelacionados" class="grid grid-cols-2 sm:grid-cols-4 gap-3"></div>
         </div>
       </div>
 
-      <!-- BARRA INFERIOR FIJA DE COMPRA (SIEMPRE AL ALCANCE DEL PULGAR) -->
-      <div class="shrink-0 border-t border-zinc-800 bg-zinc-950/95 backdrop-blur-md px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] sm:px-6 sm:py-3.5 flex items-center justify-between gap-3">
+      <!-- BARRA INFERIOR FIJA DE COMPRA -->
+      <div class="shrink-0 border-t border-[#E8E3DC] bg-white/95 backdrop-blur-md px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] sm:px-6 sm:py-4 flex items-center justify-between gap-3">
         <div class="min-w-0">
-          <p id="precioModalFooterUSD" class="text-lg sm:text-xl font-black text-orange-400 leading-none">$0.00</p>
-          <p id="precioModalFooterBS" class="text-[10px] text-zinc-400 truncate mt-0.5"></p>
+          <p id="precioModalFooterUSD" class="text-lg sm:text-xl font-semibold text-[#141413] leading-none">$0.00</p>
+          <p id="precioModalFooterBS" class="text-[11px] text-[#6B665E] truncate mt-0.5"></p>
         </div>
         <div class="flex items-center gap-2 flex-grow sm:flex-grow-0 sm:min-w-[280px]">
-          <a id="btnConsultaDirectaModal" href="#" target="_blank" rel="noopener noreferrer" class="bg-zinc-800 hover:bg-zinc-700 text-emerald-400 border border-zinc-700 px-3.5 py-3 rounded-xl transition-all flex items-center justify-center shrink-0" title="Consultar duda por WhatsApp" aria-label="Consultar por WhatsApp">
+          <a id="btnConsultaDirectaModal" href="#" target="_blank" rel="noopener noreferrer" class="bg-[#FAF8F5] hover:bg-[#F2EFE9] text-[#141413] border border-[#E8E3DC] px-3.5 py-3 rounded-xl transition-all flex items-center justify-center shrink-0" title="Consultar duda por WhatsApp" aria-label="Consultar por WhatsApp">
             <i class="fa-brands fa-whatsapp text-lg"></i>
           </a>
-          <button id="btnAgregarModal" class="flex-grow bg-orange-600 hover:bg-orange-500 text-white font-bold py-3 px-4 rounded-xl transition-all shadow-lg shadow-orange-600/25 flex items-center justify-center gap-2 cursor-pointer text-xs sm:text-sm">
-            <i class="fa-solid fa-cart-plus text-sm"></i>
-            <span>Agregar al Carrito</span>
+          <button id="btnAgregarModal" class="flex-grow bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium py-3 px-4 rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer text-xs sm:text-sm tracking-wide">
+            <i class="fa-solid fa-bag-shopping text-xs"></i>
+            <span>Agregar a la Bolsa</span>
           </button>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- MODAL GUÍA DE TALLAS INTERACTIVA (US / EU / CM) -->
-  <div id="modalGuiaTallas" onclick="if(event.target.id==='modalGuiaTallas') toggleGuiaTallas(false)" class="hidden fixed inset-0 z-[60] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-zinc-900 border border-zinc-800 rounded-2xl max-w-md w-full p-5 sm:p-6 space-y-4 relative shadow-2xl max-h-[90vh] overflow-y-auto">
-      <button onclick="toggleGuiaTallas(false)" class="absolute top-4 right-4 text-zinc-400 hover:text-white p-1.5 cursor-pointer" aria-label="Cerrar guía de tallas">
+  <!-- MODAL GUÍA DE TALLAS INTERACTIVA -->
+  <div id="modalGuiaTallas" onclick="if(event.target.id==='modalGuiaTallas') toggleGuiaTallas(false)" class="hidden fixed inset-0 z-[60] bg-[#141413]/65 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-[#FAF8F5] border border-[#E8E3DC] rounded-3xl max-w-md w-full p-6 space-y-4 relative shadow-2xl max-h-[90vh] overflow-y-auto">
+      <button onclick="toggleGuiaTallas(false)" class="absolute top-4 right-4 text-[#6B665E] hover:text-[#141413] p-1.5 cursor-pointer" aria-label="Cerrar guía de tallas">
         <i class="fa-solid fa-xmark text-base"></i>
       </button>
       <div>
-        <h3 class="text-base font-bold text-white flex items-center gap-2">
-          <i class="fa-solid fa-ruler-horizontal text-sky-400"></i> Guía de Tallas (Calzado)
-        </h3>
-        <p class="text-[11px] text-zinc-400 mt-1">Equivalencias aproximadas para calzado original (Adidas, Nike, Puma, NB, CAT).</p>
+        <p class="text-[10px] tracking-eyebrow uppercase text-[#B8532A] font-semibold">Calzado Original</p>
+        <h3 class="font-editorial text-xl text-[#141413] mt-0.5">Guía de Tallas</h3>
+        <p class="text-xs text-[#6B665E] mt-1">Equivalencias aproximadas para calzado original (Nike, Adidas, New Balance, Puma, CAT).</p>
       </div>
 
-      <div class="grid grid-cols-2 gap-2 bg-zinc-950 p-1 rounded-xl border border-zinc-800 text-xs font-bold">
-        <button id="tabGuiaCaballero" type="button" onclick="cambiarTabGuiaTallas('caballero')" class="bg-orange-600 text-white py-1.5 rounded-lg cursor-pointer transition-colors">Caballero</button>
-        <button id="tabGuiaDama" type="button" onclick="cambiarTabGuiaTallas('dama')" class="text-zinc-400 hover:text-white py-1.5 rounded-lg cursor-pointer transition-colors">Dama</button>
+      <div class="grid grid-cols-2 gap-1.5 bg-[#F2EFE9] p-1 rounded-full border border-[#E8E3DC] text-xs font-medium">
+        <button id="tabGuiaCaballero" type="button" onclick="cambiarTabGuiaTallas('caballero')" class="bg-[#141413] text-[#FAF8F5] py-1.5 rounded-full cursor-pointer transition-colors">Caballero</button>
+        <button id="tabGuiaDama" type="button" onclick="cambiarTabGuiaTallas('dama')" class="text-[#6B665E] hover:text-[#141413] py-1.5 rounded-full cursor-pointer transition-colors">Dama</button>
       </div>
 
-      <div id="tablaGuiaTallas" class="overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950 text-xs"></div>
+      <div id="tablaGuiaTallas" class="overflow-hidden rounded-2xl border border-[#E8E3DC] bg-white text-xs"></div>
 
-      <div class="bg-sky-500/10 border border-sky-500/25 rounded-xl p-3 text-[11px] text-zinc-300 space-y-1">
-        <p class="font-bold text-sky-300"><i class="fa-solid fa-lightbulb"></i> ¿Cómo medir tu pie en 30 segundos?</p>
+      <div class="bg-white border border-[#E8E3DC] rounded-2xl p-3.5 text-[11px] text-[#6B665E] space-y-1">
+        <p class="font-semibold text-[#141413]">¿Cómo medir tu pie en 30 segundos?</p>
         <p>1. Coloca una hoja en el piso pegada a la pared y apoya el talón.</p>
         <p>2. Marca hasta la punta del dedo más largo y mide los centímetros (cm).</p>
         <p>3. Si estás entre dos tallas o tienes pie ancho, elige media talla arriba.</p>
       </div>
 
-      <a href="https://wa.me/584127701750?text=%C2%A1Hola%20Maviko!%20Necesito%20asesor%C3%ADa%20para%20elegir%20mi%20talla." target="_blank" rel="noopener noreferrer" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 rounded-xl text-xs flex items-center justify-center gap-2 transition-colors">
-        <i class="fa-brands fa-whatsapp text-sm"></i> ¿Dudas con tu talla? Te asesoramos
+      <a href="https://wa.me/584127701750?text=%C2%A1Hola%20Maviko!%20Necesito%20asesor%C3%ADa%20para%20elegir%20mi%20talla." target="_blank" rel="noopener noreferrer" class="w-full bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium py-2.5 rounded-full text-xs flex items-center justify-center gap-2 transition-colors">
+        <i class="fa-brands fa-whatsapp text-sm"></i> Asesoría personalizada de talla
       </a>
     </div>
   </div>
 
-  <!-- MODAL GUÍA INSTALAR APP (iOS / INSTAGRAM / WHATSAPP / NAVEGADORES SIN PROMPT NATIVO) -->
-  <div id="modalInstalarApp" onclick="if(event.target.id==='modalInstalarApp') toggleModalInstalar(false)" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-zinc-900 border border-zinc-800 rounded-2xl max-w-sm w-full p-6 space-y-4 relative shadow-2xl">
-      <button onclick="toggleModalInstalar(false)" class="absolute top-4 right-4 text-zinc-400 hover:text-white p-1.5 cursor-pointer" aria-label="Cerrar guía de instalación">
+  <!-- MODAL GUÍA INSTALAR APP -->
+  <div id="modalInstalarApp" onclick="if(event.target.id==='modalInstalarApp') toggleModalInstalar(false)" class="hidden fixed inset-0 z-50 bg-[#141413]/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-[#FAF8F5] border border-[#E8E3DC] rounded-3xl max-w-sm w-full p-6 space-y-4 relative shadow-2xl">
+      <button onclick="toggleModalInstalar(false)" class="absolute top-4 right-4 text-[#6B665E] hover:text-[#141413] p-1.5 cursor-pointer" aria-label="Cerrar guía de instalación">
         <i class="fa-solid fa-xmark"></i>
       </button>
       <div class="flex items-center gap-3">
-        <img src="./icon-192.png" onerror="this.onerror=null; this.src='./logo.jpg';" alt="Maviko App" class="w-12 h-12 rounded-2xl border border-orange-500/40 shadow-md">
+        <img src="./icon-192.png" onerror="this.onerror=null; this.src='./maviko-monogram.svg';" alt="Maviko App" class="w-12 h-12 rounded-2xl border border-[#E8E3DC] bg-[#FAF8F5] object-cover">
         <div>
-          <h3 class="text-base font-bold text-white">Instalar Maviko App</h3>
-          <p class="text-[11px] text-emerald-400 font-semibold">Acceso rápido desde tu pantalla de inicio</p>
+          <h3 class="font-editorial text-lg text-[#141413]">Maviko App</h3>
+          <p class="text-[11px] text-[#B8532A] font-medium">Acceso directo desde tu pantalla de inicio</p>
         </div>
       </div>
-      <div id="instruccionesInstalacion" class="text-xs text-zinc-300 space-y-2.5 bg-zinc-950 p-4 rounded-xl border border-zinc-800"></div>
+      <div id="instruccionesInstalacion" class="text-xs text-[#6B665E] space-y-2.5 bg-white p-4 rounded-2xl border border-[#E8E3DC]"></div>
       <div id="accionesInstalacionExtra" class="flex flex-col gap-2"></div>
     </div>
   </div>
 
-  <!-- MODAL QR PAGO MÓVIL -->
-  <div id="modalQR" onclick="if(event.target.id==='modalQR') toggleQRModal(false)" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-zinc-900 border border-zinc-800 rounded-2xl max-w-xs w-full p-6 text-center space-y-4 relative shadow-2xl">
-      <button onclick="toggleQRModal(false)" class="absolute top-3 right-3 text-zinc-400 hover:text-white p-1.5 cursor-pointer" aria-label="Cerrar Pago Móvil">
+  <!-- MODAL QR PAGO MÓVIL / MÉTODOS DE PAGO -->
+  <div id="modalQR" onclick="if(event.target.id==='modalQR') toggleQRModal(false)" class="hidden fixed inset-0 z-50 bg-[#141413]/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-[#FAF8F5] border border-[#E8E3DC] rounded-3xl max-w-xs w-full p-6 text-center space-y-4 relative shadow-2xl">
+      <button onclick="toggleQRModal(false)" class="absolute top-3.5 right-3.5 text-[#6B665E] hover:text-[#141413] p-1.5 cursor-pointer" aria-label="Cerrar Métodos de Pago">
         <i class="fa-solid fa-xmark"></i>
       </button>
-      <h3 class="text-sm font-bold text-white">Pago Móvil Maviko</h3>
-      <div class="bg-white p-3 rounded-xl inline-block mx-auto">
+      <div>
+        <p class="text-[10px] tracking-eyebrow uppercase text-[#B8532A] font-semibold">Métodos de Pago</p>
+        <h3 class="font-editorial text-lg text-[#141413] mt-0.5">Pago Móvil MAVIKO</h3>
+      </div>
+      <div class="bg-white p-3.5 rounded-2xl border border-[#E8E3DC] inline-block mx-auto">
         <img src="https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=0102-V20907946-04127701750" alt="QR Pago Móvil" class="w-40 h-40" loading="lazy">
       </div>
-      <div class="text-xs text-zinc-300 space-y-0.5">
-        <p><strong>Banco:</strong> Venezuela (0102)</p>
-        <p><strong>Cédula:</strong> V-20.907.946</p>
-        <p><strong>Teléfono:</strong> 0412-7701750</p>
+      <div class="text-xs text-[#6B665E] space-y-0.5 bg-white p-3 rounded-2xl border border-[#E8E3DC]">
+        <p><strong class="text-[#141413]">Banco:</strong> Venezuela (0102)</p>
+        <p><strong class="text-[#141413]">Cédula:</strong> V-20.907.946</p>
+        <p><strong class="text-[#141413]">Teléfono:</strong> 0412-7701750</p>
       </div>
-      <button onclick="copiarDatosPagoMovil(this)" class="w-full bg-orange-600 hover:bg-orange-500 text-white font-bold py-2.5 rounded-xl text-xs transition-all cursor-pointer flex items-center justify-center gap-1.5">
+      <button onclick="copiarDatosPagoMovil(this)" class="w-full bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium py-2.5 rounded-full text-xs transition-all cursor-pointer flex items-center justify-center gap-1.5">
         <i class="fa-regular fa-copy"></i> <span>Copiar Datos de Pago Móvil</span>
       </button>
-      <p class="text-[10px] text-amber-300/90">Confirma disponibilidad por WhatsApp antes de transferir.</p>
+      <p class="text-[10px] text-[#6B665E]">También aceptamos Zelle y Divisas. Confirma disponibilidad por WhatsApp antes de transferir.</p>
     </div>
   </div>
 
   <!-- MODAL MIS PEDIDOS, PUNTOS Y CUPONES DE REGALO -->
-  <div id="modalPedidos" onclick="if(event.target.id==='modalPedidos') toggleModalPedidos(false)" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-zinc-900 border border-zinc-800 rounded-2xl max-w-md w-full p-6 space-y-4 relative shadow-2xl max-h-[90vh] overflow-y-auto">
-      <button onclick="toggleModalPedidos(false)" class="absolute top-4 right-4 text-zinc-400 hover:text-white p-1.5 cursor-pointer" aria-label="Cerrar Puntos y Cupones">
+  <div id="modalPedidos" onclick="if(event.target.id==='modalPedidos') toggleModalPedidos(false)" class="hidden fixed inset-0 z-50 bg-[#141413]/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-[#FAF8F5] border border-[#E8E3DC] rounded-3xl max-w-md w-full p-6 space-y-4 relative shadow-2xl max-h-[90vh] overflow-y-auto">
+      <button onclick="toggleModalPedidos(false)" class="absolute top-4 right-4 text-[#6B665E] hover:text-[#141413] p-1.5 cursor-pointer" aria-label="Cerrar Puntos y Cupones">
         <i class="fa-solid fa-xmark"></i>
       </button>
       <div>
-        <h3 class="text-base font-bold text-white flex items-center gap-2">
-          <i class="fa-solid fa-gift text-amber-400"></i> Maviko Club: Puntos y Regalos
-        </h3>
-        <p class="text-xs text-zinc-400 mt-1">Consulta tus puntos acumulados, guías de envío y desbloquea cupones de regalo ($3, $8 y $20 USD).</p>
+        <p class="text-[10px] tracking-eyebrow uppercase text-[#B8532A] font-semibold">Maviko Club</p>
+        <h3 class="font-editorial text-xl text-[#141413] mt-0.5">Puntos y Beneficios</h3>
+        <p class="text-xs text-[#6B665E] mt-1">Consulta tus puntos acumulados, guías de envío y desbloquea cupones de $3, $8 y $20 USD.</p>
       </div>
       <div class="flex gap-2">
-        <input type="tel" id="inputTelefonoConsulta" placeholder="Tu WhatsApp (Ej: 04121234567)" class="flex-grow px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-xl text-xs text-white focus:outline-none focus:border-orange-500">
-        <button onclick="consultarPedidosCliente()" class="bg-orange-600 hover:bg-orange-500 text-white font-bold px-4 py-2 rounded-xl text-xs cursor-pointer">
+        <input type="tel" id="inputTelefonoConsulta" placeholder="Tu WhatsApp (Ej: 04121234567)" class="flex-grow px-3.5 py-2.5 bg-white border border-[#E8E3DC] rounded-full text-xs text-[#141413] placeholder-[#9A948A] focus:outline-none focus:border-[#141413]">
+        <button onclick="consultarPedidosCliente()" class="bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium px-4 py-2.5 rounded-full text-xs cursor-pointer">
           Consultar
         </button>
       </div>
-      <div id="resultadoPedidosCliente" class="text-xs text-zinc-300 space-y-3"></div>
+      <div id="resultadoPedidosCliente" class="text-xs text-[#6B665E] space-y-3"></div>
     </div>
   </div>
 
   <!-- MODAL CLUB VIP -->
-  <div id="modalClubVIP" onclick="if(event.target.id==='modalClubVIP') toggleClubVIP(false)" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-zinc-900 border border-zinc-800 rounded-2xl max-w-sm w-full p-6 space-y-4 relative shadow-2xl">
-      <button onclick="toggleClubVIP(false)" class="absolute top-4 right-4 text-zinc-400 hover:text-white p-1.5 cursor-pointer" aria-label="Cerrar Club VIP">
+  <div id="modalClubVIP" onclick="if(event.target.id==='modalClubVIP') toggleClubVIP(false)" class="hidden fixed inset-0 z-50 bg-[#141413]/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-[#FAF8F5] border border-[#E8E3DC] rounded-3xl max-w-sm w-full p-6 space-y-4 relative shadow-2xl">
+      <button onclick="toggleClubVIP(false)" class="absolute top-4 right-4 text-[#6B665E] hover:text-[#141413] p-1.5 cursor-pointer" aria-label="Cerrar Club VIP">
         <i class="fa-solid fa-xmark"></i>
       </button>
       <div>
-        <h3 class="text-base font-bold text-white flex items-center gap-2">
-          <i class="fa-solid fa-crown text-amber-400"></i> Únete al Club VIP Maviko
-        </h3>
-        <p class="text-xs text-zinc-400 mt-1">Gana <strong>10 puntos de bienvenida</strong> al instante y recibe alertas de ofertas exclusivas.</p>
+        <p class="text-[10px] tracking-eyebrow uppercase text-[#B8532A] font-semibold">Acceso Privado</p>
+        <h3 class="font-editorial text-xl text-[#141413] mt-0.5">Únete al Club VIP</h3>
+        <p class="text-xs text-[#6B665E] mt-1">Recibe <strong class="text-[#141413]">10 puntos de bienvenida</strong> al instante y acceso anticipado a lanzamientos y oportunidades.</p>
       </div>
-      <div class="space-y-2 text-xs">
-        <input type="text" id="vipNombre" placeholder="Tu Nombre *" class="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-xl text-white focus:outline-none focus:border-orange-500">
-        <input type="tel" id="vipTelefono" placeholder="Tu WhatsApp (Ej: 04121234567) *" class="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-xl text-white focus:outline-none focus:border-orange-500">
-        <select id="vipInteres" class="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-xl text-white focus:outline-none focus:border-orange-500">
-          <option value="Todo el Catálogo">Interés: Todo el Catálogo</option>
-          <option value="Solo Ofertas">🔥 Solo Ofertas y Liquidaciones</option>
+      <div class="space-y-2.5 text-xs">
+        <input type="text" id="vipNombre" placeholder="Tu Nombre *" class="w-full px-3.5 py-2.5 bg-white border border-[#E8E3DC] rounded-xl text-[#141413] placeholder-[#9A948A] focus:outline-none focus:border-[#141413]">
+        <input type="tel" id="vipTelefono" placeholder="Tu WhatsApp (Ej: 04121234567) *" class="w-full px-3.5 py-2.5 bg-white border border-[#E8E3DC] rounded-xl text-[#141413] placeholder-[#9A948A] focus:outline-none focus:border-[#141413]">
+        <select id="vipInteres" class="w-full px-3.5 py-2.5 bg-white border border-[#E8E3DC] rounded-xl text-[#141413] focus:outline-none focus:border-[#141413]">
+          <option value="Todo el Catálogo">Interés: Toda la Colección</option>
+          <option value="Solo Ofertas">Oportunidades y Descuentos</option>
           <option value="Calzado">Calzado Original</option>
-          <option value="Bolsos y Morrales">Bolsos y Morrales</option>
-          <option value="Skincare y Cosméticos">Skincare y Cosméticos</option>
+          <option value="Bolsos y Morrales">Bolsos y Marroquinería</option>
+          <option value="Skincare y Cosméticos">Skincare y Belleza</option>
         </select>
-        <button onclick="registrarSuscriptorVIP()" class="w-full bg-amber-500 hover:bg-amber-400 text-black font-extrabold py-2.5 rounded-xl transition-all cursor-pointer mt-2">
+        <button onclick="registrarSuscriptorVIP()" class="w-full bg-[#B8532A] hover:bg-[#9C421E] text-white font-medium py-2.5 rounded-full transition-all cursor-pointer mt-2">
           Registrarme y Sumar 10 Puntos
         </button>
       </div>
@@ -652,97 +650,96 @@
   </div>
 
   <!-- MODAL ENCARGO EXTERNO -->
-  <div id="modalEncargoExterno" onclick="if(event.target.id==='modalEncargoExterno') toggleEncargoExterno(false)" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-zinc-900 border border-zinc-800 rounded-2xl max-w-sm w-full p-6 space-y-4 relative shadow-2xl">
-      <button onclick="toggleEncargoExterno(false)" class="absolute top-4 right-4 text-zinc-400 hover:text-white p-1.5 cursor-pointer" aria-label="Cerrar Encargo Especial">
+  <div id="modalEncargoExterno" onclick="if(event.target.id==='modalEncargoExterno') toggleEncargoExterno(false)" class="hidden fixed inset-0 z-50 bg-[#141413]/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-[#FAF8F5] border border-[#E8E3DC] rounded-3xl max-w-sm w-full p-6 space-y-4 relative shadow-2xl">
+      <button onclick="toggleEncargoExterno(false)" class="absolute top-4 right-4 text-[#6B665E] hover:text-[#141413] p-1.5 cursor-pointer" aria-label="Cerrar Encargo Especial">
         <i class="fa-solid fa-xmark"></i>
       </button>
       <div>
-        <h3 class="text-base font-bold text-white flex items-center gap-2">
-          <i class="fa-solid fa-box-open text-amber-400"></i> Encargar Artículo Especial
-        </h3>
-        <p class="text-xs text-zinc-400 mt-1">¿Buscas un modelo, talla o producto que no ves publicado? Agrégalo a tu carrito como encargo.</p>
+        <p class="text-[10px] tracking-eyebrow uppercase text-[#B8532A] font-semibold">Concierge Maviko</p>
+        <h3 class="font-editorial text-xl text-[#141413] mt-0.5">Encargo Especial</h3>
+        <p class="text-xs text-[#6B665E] mt-1">¿Buscas un modelo, talla o pieza específica que no ves en colección? Agrégala a tu bolsa y la cotizamos para ti.</p>
       </div>
       <div class="space-y-2.5 text-xs">
-        <input type="text" id="extNombreProd" placeholder="Nombre o descripción del producto *" class="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-xl text-white focus:outline-none focus:border-orange-500">
-        <input type="text" id="extTallaColor" placeholder="Talla, color o referencia (opcional)" class="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-xl text-white focus:outline-none focus:border-orange-500">
-        <button onclick="agregarEncargoExternoAlCarrito()" class="w-full bg-orange-600 hover:bg-orange-500 text-white font-bold py-2.5 rounded-xl transition-all cursor-pointer">
+        <input type="text" id="extNombreProd" placeholder="Nombre o referencia del producto *" class="w-full px-3.5 py-2.5 bg-white border border-[#E8E3DC] rounded-xl text-[#141413] placeholder-[#9A948A] focus:outline-none focus:border-[#141413]">
+        <input type="text" id="extTallaColor" placeholder="Talla, color o detalle (opcional)" class="w-full px-3.5 py-2.5 bg-white border border-[#E8E3DC] rounded-xl text-[#141413] placeholder-[#9A948A] focus:outline-none focus:border-[#141413]">
+        <button onclick="agregarEncargoExternoAlCarrito()" class="w-full bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium py-2.5 rounded-full transition-all cursor-pointer">
           Agregar a mi Lista de Encargo
         </button>
       </div>
     </div>
   </div>
 
-  <!-- OVERLAY Y DRAWER DEL CARRITO UNIFICADO -->
-  <div id="cartOverlay" onclick="toggleCarrito(false)" class="hidden fixed inset-0 bg-black/70 backdrop-blur-sm z-40 transition-opacity opacity-0 duration-300"></div>
+  <!-- OVERLAY Y DRAWER DE LA BOLSA DE COMPRA -->
+  <div id="cartOverlay" onclick="toggleCarrito(false)" class="hidden fixed inset-0 bg-[#141413]/50 backdrop-blur-sm z-40 transition-opacity opacity-0 duration-300"></div>
 
-  <div id="cartDrawer" class="cart-drawer fixed top-0 right-0 h-full w-full max-w-md bg-zinc-900 border-l border-zinc-800 z-50 transform translate-x-full flex flex-col justify-between shadow-2xl">
-    <div class="p-4 border-b border-zinc-800 space-y-2">
+  <div id="cartDrawer" class="cart-drawer fixed top-0 right-0 h-full w-full max-w-md bg-[#FAF8F5] border-l border-[#E8E3DC] z-50 transform translate-x-full flex flex-col justify-between shadow-2xl">
+    <div class="p-4 sm:p-5 border-b border-[#E8E3DC] bg-white space-y-3">
       <div class="flex justify-between items-center">
-        <div class="flex items-center gap-2">
-          <i class="fa-solid fa-bag-shopping text-orange-500"></i>
-          <h3 class="font-bold text-white text-sm">Tu Pedido / Encargos</h3>
+        <div class="flex items-center gap-2.5">
+          <i class="fa-solid fa-bag-shopping text-[#B8532A]"></i>
+          <h3 class="font-editorial text-lg text-[#141413]">Tu Bolsa</h3>
         </div>
-        <div class="flex items-center gap-3">
-          <button onclick="toggleEncargoExterno(true)" class="bg-zinc-800 hover:bg-zinc-700 text-amber-400 border border-amber-500/30 px-2.5 py-1 rounded-lg text-[10px] font-bold cursor-pointer">
+        <div class="flex items-center gap-2.5">
+          <button onclick="toggleEncargoExterno(true)" class="bg-[#FAF8F5] hover:bg-[#F2EFE9] text-[#141413] border border-[#E8E3DC] px-2.5 py-1 rounded-full text-[10px] font-medium cursor-pointer transition-colors">
             + Encargo Especial
           </button>
-          <button onclick="vaciarCarrito()" class="text-zinc-500 hover:text-rose-400 text-xs cursor-pointer transition-colors" title="Vaciar Carrito" aria-label="Vaciar carrito">
+          <button onclick="vaciarCarrito()" class="text-[#9A948A] hover:text-[#B8532A] text-xs cursor-pointer transition-colors p-1" title="Vaciar Bolsa" aria-label="Vaciar bolsa">
             <i class="fa-regular fa-trash-can"></i>
           </button>
-          <button onclick="toggleCarrito(false)" class="text-zinc-400 hover:text-white cursor-pointer" aria-label="Cerrar carrito">
+          <button onclick="toggleCarrito(false)" class="text-[#6B665E] hover:text-[#141413] cursor-pointer p-1" aria-label="Cerrar bolsa">
             <i class="fa-solid fa-xmark text-lg"></i>
           </button>
         </div>
       </div>
 
       <!-- Barra de Meta de Envío -->
-      <div class="bg-zinc-950 p-2 rounded-xl border border-zinc-800 space-y-1">
-        <p id="textoMetaEnvio" class="text-[10px] text-zinc-300 font-medium">Agrega $60.00 para despacho prioritario sin costo de embalaje</p>
-        <div class="w-full bg-zinc-800 h-1.5 rounded-full overflow-hidden">
-          <div id="barraMetaEnvio" class="bg-orange-500 h-full transition-all duration-300" style="width: 0%"></div>
+      <div class="bg-[#FAF8F5] p-2.5 rounded-xl border border-[#E8E3DC] space-y-1.5">
+        <p id="textoMetaEnvio" class="text-[11px] text-[#6B665E]">Agrega $60.00 para despacho prioritario sin costo de embalaje</p>
+        <div class="w-full bg-[#E8E3DC] h-1.5 rounded-full overflow-hidden">
+          <div id="barraMetaEnvio" class="bg-[#B8532A] h-full transition-all duration-300" style="width: 0%"></div>
         </div>
       </div>
     </div>
 
-    <div id="cartItemsList" class="p-4 overflow-y-auto flex-grow divide-y divide-zinc-800"></div>
+    <div id="cartItemsList" class="p-4 sm:p-5 overflow-y-auto flex-grow divide-y divide-[#E8E3DC]"></div>
 
-    <div class="p-4 bg-zinc-950 border-t border-zinc-800 space-y-2.5 text-xs max-h-[62vh] overflow-y-auto">
+    <div class="p-4 sm:p-5 bg-white border-t border-[#E8E3DC] space-y-3 text-xs max-h-[62vh] overflow-y-auto">
       <div class="space-y-2">
         <div class="grid grid-cols-2 gap-2">
-          <input type="text" id="nombreCliente" placeholder="Nombre y Apellido *" class="w-full px-3 py-2 bg-zinc-900 border border-zinc-800 rounded-xl text-white placeholder-zinc-500 focus:outline-none focus:border-orange-500">
-          <input type="tel" id="telefonoCliente" oninput="programarCapturaAbandono()" placeholder="Tu WhatsApp *" class="w-full px-3 py-2 bg-zinc-900 border border-zinc-800 rounded-xl text-white placeholder-zinc-500 focus:outline-none focus:border-orange-500">
+          <input type="text" id="nombreCliente" placeholder="Nombre y Apellido *" class="w-full px-3 py-2 bg-[#FAF8F5] border border-[#E8E3DC] rounded-xl text-[#141413] placeholder-[#9A948A] focus:outline-none focus:border-[#141413]">
+          <input type="tel" id="telefonoCliente" oninput="programarCapturaAbandono()" placeholder="Tu WhatsApp *" class="w-full px-3 py-2 bg-[#FAF8F5] border border-[#E8E3DC] rounded-xl text-[#141413] placeholder-[#9A948A] focus:outline-none focus:border-[#141413]">
         </div>
 
         <!-- Opciones dinámicas si hay al menos un producto "Por Encargo" -->
-        <div id="boxOpcionesEncargo" class="hidden bg-amber-500/10 border border-amber-500/30 p-2.5 rounded-xl space-y-2">
+        <div id="boxOpcionesEncargo" class="hidden bg-[#F2EFE9] border border-[#E8E3DC] p-3 rounded-xl space-y-2">
           <div class="grid grid-cols-2 gap-2">
             <div>
-              <label class="text-[10px] text-amber-300 font-bold block mb-0.5">Fecha tentativa requerida:</label>
-              <input type="date" id="fechaEncargo" class="w-full px-2 py-1.5 bg-zinc-900 border border-zinc-700 rounded-lg text-white text-[11px]">
+              <label class="text-[10px] text-[#B8532A] font-semibold block mb-0.5">Fecha tentativa requerida:</label>
+              <input type="date" id="fechaEncargo" class="w-full px-2 py-1.5 bg-white border border-[#E8E3DC] rounded-lg text-[#141413] text-[11px]">
             </div>
             <div>
-              <label class="text-[10px] text-amber-300 font-bold block mb-0.5">Plan de Pago Encargo:</label>
-              <select id="planPagoEncargo" onchange="actualizarCarritoUI()" class="w-full px-2 py-1.5 bg-zinc-900 border border-zinc-700 rounded-lg text-white text-[11px]">
+              <label class="text-[10px] text-[#B8532A] font-semibold block mb-0.5">Plan de Pago Encargo:</label>
+              <select id="planPagoEncargo" onchange="actualizarCarritoUI()" class="w-full px-2 py-1.5 bg-white border border-[#E8E3DC] rounded-lg text-[#141413] text-[11px]">
                 <option value="2 Partes (50% Abono / 50% Entrega)">2 Partes (50% Abono)</option>
                 <option value="Pago Único (100%)">Pago Único (100%)</option>
               </select>
             </div>
           </div>
-          <p id="resumenCuotasEncargo" class="text-[10px] text-zinc-200 font-medium"></p>
+          <p id="resumenCuotasEncargo" class="text-[10px] text-[#141413] font-medium"></p>
         </div>
 
         <!-- Casilla de Cupón VIP -->
         <div class="flex gap-1.5">
-          <input type="text" id="inputCodigoCupon" placeholder="¿Tienes un Cupón VIP? (Ej: MAVIKO3-...)" class="flex-grow px-3 py-2 bg-zinc-900 border border-zinc-800 rounded-xl text-white placeholder-zinc-500 uppercase focus:outline-none focus:border-amber-500">
-          <button id="btnAplicarCupon" onclick="validarYAplicarCupon()" class="bg-amber-500 hover:bg-amber-400 text-black font-bold px-3 py-2 rounded-xl cursor-pointer shrink-0">
+          <input type="text" id="inputCodigoCupon" placeholder="¿Tienes un Cupón VIP? (Ej: MAVIKO3-...)" class="flex-grow px-3 py-2 bg-[#FAF8F5] border border-[#E8E3DC] rounded-xl text-[#141413] placeholder-[#9A948A] uppercase focus:outline-none focus:border-[#141413]">
+          <button id="btnAplicarCupon" onclick="validarYAplicarCupon()" class="bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium px-3.5 py-2 rounded-xl cursor-pointer shrink-0 transition-colors">
             Aplicar
           </button>
         </div>
-        <p id="mensajeCuponEstado" class="hidden text-[11px] font-semibold"></p>
+        <p id="mensajeCuponEstado" class="hidden text-[11px] font-medium"></p>
 
         <div class="grid grid-cols-2 gap-2">
-          <select id="empresaEnvio" onchange="actualizarCostoEnvio()" class="bg-zinc-900 border border-zinc-800 rounded-xl px-2.5 py-2 text-white focus:outline-none focus:border-orange-500">
+          <select id="empresaEnvio" onchange="actualizarCostoEnvio()" class="bg-[#FAF8F5] border border-[#E8E3DC] rounded-xl px-2.5 py-2 text-[#141413] focus:outline-none focus:border-[#141413]">
             <option value="MRW (Cobro en Destino)" data-costo="0">MRW (Cobro en Destino)</option>
             <option value="Zoom (Cobro en Destino)" data-costo="0">Zoom (Cobro en Destino)</option>
             <option value="Tealca (Cobro en Destino)" data-costo="0">Tealca (Cobro en Destino)</option>
@@ -750,46 +747,46 @@
             <option value="Retiro en Tienda" data-costo="0">Retiro en Tienda (Gratis)</option>
           </select>
 
-          <select id="metodoPago" onchange="mostrarDatosPago()" class="bg-zinc-900 border border-zinc-800 rounded-xl px-2.5 py-2 text-white focus:outline-none focus:border-orange-500">
+          <select id="metodoPago" onchange="mostrarDatosPago()" class="bg-[#FAF8F5] border border-[#E8E3DC] rounded-xl px-2.5 py-2 text-[#141413] focus:outline-none focus:border-[#141413]">
             <option value="Pago Móvil">Pago Móvil</option>
             <option value="Zelle">Zelle</option>
             <option value="Efectivo / Divisas">Efectivo / Divisas</option>
           </select>
         </div>
 
-        <input type="text" id="direccionEnvio" placeholder="Ciudad, Estado o Dirección de Agencia" class="w-full px-3 py-2 bg-zinc-900 border border-zinc-800 rounded-xl text-white placeholder-zinc-500 focus:outline-none focus:border-orange-500">
+        <input type="text" id="direccionEnvio" placeholder="Ciudad, Estado o Dirección de Agencia" class="w-full px-3 py-2 bg-[#FAF8F5] border border-[#E8E3DC] rounded-xl text-[#141413] placeholder-[#9A948A] focus:outline-none focus:border-[#141413]">
 
         <div id="campoReferencia">
-          <input type="text" id="referenciaPago" placeholder="Nº de Referencia (opcional antes de confirmar)" class="w-full px-3 py-2 bg-zinc-900 border border-zinc-800 rounded-xl text-white placeholder-zinc-500 focus:outline-none focus:border-orange-500">
+          <input type="text" id="referenciaPago" placeholder="Nº de Referencia (opcional antes de confirmar)" class="w-full px-3 py-2 bg-[#FAF8F5] border border-[#E8E3DC] rounded-xl text-[#141413] placeholder-[#9A948A] focus:outline-none focus:border-[#141413]">
         </div>
 
-        <div id="infoPagoBox" class="p-2 rounded-xl bg-zinc-900 border border-zinc-800 text-[11px] space-y-1"></div>
+        <div id="infoPagoBox" class="p-2.5 rounded-xl bg-[#FAF8F5] border border-[#E8E3DC] text-[11px] space-y-1"></div>
       </div>
 
-      <div class="space-y-1 pt-2 border-t border-zinc-800">
-        <div class="flex justify-between text-zinc-400">
+      <div class="space-y-1 pt-2.5 border-t border-[#E8E3DC]">
+        <div class="flex justify-between text-[#6B665E]">
           <span>Subtotal:</span>
           <span>$<span id="subtotalUSD">0.00</span></span>
         </div>
-        <div id="filaDescuentoCupon" class="hidden flex justify-between text-emerald-400 font-bold">
+        <div id="filaDescuentoCupon" class="hidden flex justify-between text-[#B8532A] font-semibold">
           <span>Descuento Cupón VIP:</span>
           <span>-$<span id="montoDescuentoCupon">0.00</span></span>
         </div>
-        <div class="flex justify-between text-zinc-400">
+        <div class="flex justify-between text-[#6B665E]">
           <span>Envío:</span>
           <span id="costoEnvioText">Cobro en destino</span>
         </div>
-        <div class="flex justify-between text-base font-bold text-white pt-1">
+        <div class="flex justify-between text-base font-semibold text-[#141413] pt-1">
           <span>Total Estimado USD:</span>
-          <span class="text-orange-400">$<span id="totalUSD">0.00</span></span>
+          <span>$<span id="totalUSD">0.00</span></span>
         </div>
-        <div class="flex justify-between text-xs font-semibold text-zinc-300">
+        <div class="flex justify-between text-xs text-[#6B665E]">
           <span>Total en Bs. (BCV):</span>
           <span><span id="totalBS">0,00</span> Bs.</span>
         </div>
       </div>
 
-      <button onclick="vibrar(); enviarPedidoWhatsApp()" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 rounded-xl transition-all shadow-lg shadow-emerald-600/20 flex items-center justify-center gap-2 cursor-pointer text-xs">
+      <button onclick="vibrar(); enviarPedidoWhatsApp()" class="w-full bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium py-3 rounded-full transition-all flex items-center justify-center gap-2 cursor-pointer text-xs tracking-wide">
         <i class="fa-brands fa-whatsapp text-base"></i>
         <span>Confirmar Pedido por WhatsApp</span>
       </button>
@@ -797,60 +794,68 @@
   </div>
 
   <!-- NOTIFICACIÓN TOAST -->
-  <div id="toastNotification" class="fixed bottom-6 right-6 z-50 transform translate-y-24 opacity-0 pointer-events-none transition-all duration-300 flex items-center gap-3 bg-zinc-900 border border-zinc-800 px-4 py-3 rounded-2xl shadow-2xl max-w-xs">
-    <div id="toastIcon" class="w-9 h-9 rounded-xl bg-orange-500/20 text-orange-400 flex items-center justify-center shrink-0">
-      <i class="fa-solid fa-check text-lg"></i>
+  <div id="toastNotification" class="fixed bottom-6 right-6 z-50 transform translate-y-24 opacity-0 pointer-events-none transition-all duration-300 flex items-center gap-3 bg-white border border-[#E8E3DC] px-4 py-3 rounded-2xl shadow-xl max-w-xs">
+    <div id="toastIcon" class="w-9 h-9 rounded-full bg-[#F2EFE9] text-[#B8532A] flex items-center justify-center shrink-0">
+      <i class="fa-solid fa-check text-sm"></i>
     </div>
     <div class="min-w-0">
-      <h4 id="toastTitle" class="text-xs font-bold text-white">¡Producto agregado!</h4>
-      <p id="toastMessage" class="text-[11px] text-zinc-400 line-clamp-2"></p>
+      <h4 id="toastTitle" class="text-xs font-semibold text-[#141413]">Agregado a tu bolsa</h4>
+      <p id="toastMessage" class="text-[11px] text-[#6B665E] line-clamp-2"></p>
     </div>
-    <button id="toastBtnAccion" onclick="toggleCarrito(true)" class="ml-1 bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-bold px-2.5 py-1 rounded-lg cursor-pointer shrink-0">
-      Ver Carrito
+    <button id="toastBtnAccion" onclick="toggleCarrito(true)" class="ml-1 bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] text-[10px] font-medium px-3 py-1.5 rounded-full cursor-pointer shrink-0">
+      Ver Bolsa
     </button>
   </div>
 
-  <!-- BARRA FLOTANTE DEL CARRITO EN MÓVIL (ESTILO APP) -->
+  <!-- BARRA FLOTANTE DE LA BOLSA EN MÓVIL -->
   <div id="barraCarritoMovil" class="hidden sm:hidden fixed bottom-3 left-3 right-3 z-40">
-    <button type="button" onclick="vibrar(); toggleCarrito(true)" class="w-full bg-gradient-to-r from-orange-600 to-amber-600 hover:from-orange-500 hover:to-amber-500 text-white px-4 py-3 rounded-2xl shadow-2xl shadow-orange-600/30 border border-orange-400/40 flex items-center justify-between gap-3 active:scale-[0.99] transition-transform cursor-pointer">
+    <button type="button" onclick="vibrar(); toggleCarrito(true)" class="w-full bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] px-4 py-3 rounded-full shadow-2xl border border-white/10 flex items-center justify-between gap-3 active:scale-[0.99] transition-transform cursor-pointer">
       <div class="flex items-center gap-2.5">
-        <span id="movilCartCount" class="bg-black/80 text-orange-400 text-xs font-black w-7 h-7 rounded-xl flex items-center justify-center border border-orange-400/40">0</span>
+        <span id="movilCartCount" class="bg-[#B8532A] text-white text-xs font-bold w-7 h-7 rounded-full flex items-center justify-center">0</span>
         <div class="text-left leading-tight">
-          <p class="text-xs font-extrabold">Ver mi pedido</p>
-          <p id="movilCartSub" class="text-[10px] text-orange-100/90 font-medium">$0.00 USD</p>
+          <p class="text-xs font-semibold">Ver mi bolsa</p>
+          <p id="movilCartSub" class="text-[10px] text-[#E7E3DC]/80">$0.00 USD</p>
         </div>
       </div>
-      <span class="bg-black/25 px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5">
+      <span class="bg-white/10 px-3.5 py-1.5 rounded-full text-xs font-medium flex items-center gap-1.5">
         Finalizar <i class="fa-solid fa-arrow-right text-[10px]"></i>
       </span>
     </button>
   </div>
 
   <!-- BOTÓN VOLVER ARRIBA -->
-  <button id="btnVolverArriba" type="button" onclick="window.scrollTo({ top: 0, behavior: 'smooth' })" class="hidden fixed bottom-20 right-4 sm:bottom-6 sm:right-6 z-40 bg-zinc-900/95 hover:bg-orange-600 text-zinc-200 hover:text-white border border-zinc-700 w-10 h-10 rounded-full shadow-xl flex items-center justify-center cursor-pointer transition-all active:scale-95" title="Volver arriba" aria-label="Volver arriba">
+  <button id="btnVolverArriba" type="button" onclick="window.scrollTo({ top: 0, behavior: 'smooth' })" class="hidden fixed bottom-20 right-4 sm:bottom-6 sm:right-6 z-40 bg-white/95 hover:bg-[#141413] text-[#141413] hover:text-[#FAF8F5] border border-[#E8E3DC] w-10 h-10 rounded-full shadow-md flex items-center justify-center cursor-pointer transition-all active:scale-95" title="Volver arriba" aria-label="Volver arriba">
     <i class="fa-solid fa-arrow-up text-xs"></i>
   </button>
 
-  <!-- BOTÓN FLOTANTE DIRECTO A WHATSAPP -->
+  <!-- BOTÓN FLOTANTE DISCRETO WHATSAPP CONCIERGE (SIN PARPADEO INFINITO) -->
   <div id="floatingWhatsApp" class="fixed bottom-6 left-4 sm:left-6 z-40 group flex items-center transition-all duration-300">
-    <a href="https://wa.me/584127701750?text=%C2%A1Hola%20Maviko!%20Tengo%20una%20consulta%20sobre%20un%20producto." target="_blank" rel="noopener noreferrer" class="relative bg-emerald-500 hover:bg-emerald-400 text-white w-13 h-13 sm:w-14 sm:h-14 rounded-full flex items-center justify-center shadow-xl shadow-emerald-500/30 transition-all duration-300 hover:scale-110 active:scale-95 p-3" aria-label="Escríbenos a WhatsApp">
-      <span class="absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-30 animate-ping pointer-events-none"></span>
-      <i class="fa-brands fa-whatsapp text-2xl sm:text-3xl"></i>
+    <a href="https://wa.me/584127701750?text=%C2%A1Hola%20Maviko!%20Tengo%20una%20consulta%20sobre%20un%20producto." target="_blank" rel="noopener noreferrer" class="relative bg-[#141413] hover:bg-[#B8532A] text-[#FAF8F5] w-12 h-12 sm:w-13 sm:h-13 rounded-full flex items-center justify-center shadow-lg transition-all duration-300 hover:scale-105 active:scale-95 p-3" aria-label="Escríbenos a WhatsApp">
+      <i class="fa-brands fa-whatsapp text-xl sm:text-2xl"></i>
     </a>
-    <span class="absolute left-16 bg-zinc-900 border border-zinc-800 text-zinc-200 text-xs font-semibold px-3 py-1.5 rounded-xl shadow-lg opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity whitespace-nowrap ml-2">
-      ¿Dudas? Escríbenos
+    <span class="absolute left-14 bg-white border border-[#E8E3DC] text-[#141413] text-xs font-medium px-3 py-1.5 rounded-full shadow-md opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity whitespace-nowrap ml-2">
+      Asesoría por WhatsApp
     </span>
   </div>
 
-  <!-- CAPA SUTIL DE NIEVE NAVIDEÑA (SOLO EN TEMPORADA NAVIDEÑA) -->
+  <!-- CAPA RESERVADA -->
   <div id="capaNieve" class="hidden pointer-events-none fixed inset-0 z-30 overflow-hidden" aria-hidden="true"></div>
 
-  <!-- FOOTER -->
-  <footer class="bg-zinc-900 border-t border-zinc-800 py-6 text-center text-xs text-zinc-400 space-y-1 mt-auto">
-    <div class="max-w-6xl mx-auto px-4">
-      <p class="font-bold text-white">MAVIKO — Grandes cosas en camino</p>
-      <p>© Maviko. Envíos garantizados por MRW, Zoom y Tealca.</p>
-      <p class="text-zinc-500">Atención Directa: <strong>+58 412-7701750</strong> | Pago Móvil: <strong>0102 - V-20.907.946 - 04127701750</strong></p>
+  <!-- FOOTER EDITORIAL -->
+  <footer class="bg-white border-t border-[#E8E3DC] py-8 text-xs text-[#6B665E] mt-auto">
+    <div class="max-w-6xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-4">
+      <div class="flex items-center gap-3 text-center sm:text-left">
+        <span class="font-editorial tracking-luxury text-sm text-[#141413] uppercase">MAVIKO</span>
+        <span class="text-[#D4CCC0]">|</span>
+        <span>Productos 100% originales · Envíos asegurados en toda Venezuela</span>
+      </div>
+      <div class="flex flex-wrap items-center justify-center gap-4 text-[11px]">
+        <button onclick="toggleQRModal(true)" class="hover:text-[#141413] transition-colors cursor-pointer">Pago Móvil &amp; Zelle</button>
+        <span class="text-[#D4CCC0]">·</span>
+        <button onclick="accionInstalarApp()" class="hover:text-[#141413] transition-colors cursor-pointer">Instalar App</button>
+        <span class="text-[#D4CCC0]">·</span>
+        <a href="https://wa.me/584127701750" target="_blank" rel="noopener noreferrer" class="hover:text-[#141413] transition-colors">WhatsApp +58 412-7701750</a>
+      </div>
     </div>
   </footer>
 

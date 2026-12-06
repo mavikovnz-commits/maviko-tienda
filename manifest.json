@@ -8,8 +8,8 @@
   "scope": "/",
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],
-  "background_color": "#09090b",
-  "theme_color": "#ea580c",
+  "background_color": "#FAF8F5",
+  "theme_color": "#FAF8F5",
   "orientation": "portrait-primary",
   "categories": ["shopping", "lifestyle"],
   "icons": [

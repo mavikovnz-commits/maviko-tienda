@@ -6,7 +6,7 @@ const WEBHOOK_APPSCRIPT_URL = "https://script.google.com/macros/s/AKfycbzlSDhHTE
 const NUMERO_WHATSAPP = "584127701750";
 const META_ENVIO_USD = 60;
 const PRODUCTOS_POR_PAGINA = 24;
-const IMAGEN_RESPALDO = "./icon-192.png";
+const IMAGEN_RESPALDO = "./maviko-monogram.svg";
 
 const MARCAS_CONOCIDAS = [
   "Nike", "Jordan", "Adidas", "New Balance", "Puma", "Converse", "Vans",
@@ -183,11 +183,13 @@ function actualizarContadorFavoritos() {
   const btn = document.getElementById('btnFavoritosHeader');
   if (btn) {
     if (soloFavoritos) {
-      btn.classList.add('bg-rose-600/20', 'border-rose-500/60', 'text-rose-300');
-      btn.classList.remove('bg-zinc-800', 'border-zinc-700', 'text-zinc-200');
+      btn.classList.add('bg-[#141413]', 'border-[#141413]', 'text-[#FAF8F5]');
+      btn.classList.remove('bg-white', 'border-[#E8E3DC]', 'text-[#141413]');
+      if (el) { el.classList.add('text-[#FAF8F5]'); el.classList.remove('text-[#141413]'); }
     } else {
-      btn.classList.remove('bg-rose-600/20', 'border-rose-500/60', 'text-rose-300');
-      btn.classList.add('bg-zinc-800', 'border-zinc-700', 'text-zinc-200');
+      btn.classList.remove('bg-[#141413]', 'border-[#141413]', 'text-[#FAF8F5]');
+      btn.classList.add('bg-white', 'border-[#E8E3DC]', 'text-[#141413]');
+      if (el) { el.classList.remove('text-[#FAF8F5]'); el.classList.add('text-[#141413]'); }
     }
   }
 }
@@ -207,8 +209,8 @@ function toggleFavorito(id, btnEl = null) {
     const icon = btnEl.querySelector('i');
     if (icon) {
       icon.className = agregado
-        ? 'fa-solid fa-heart text-rose-500 heart-pop text-xs'
-        : 'fa-regular fa-heart text-zinc-300 text-xs';
+        ? 'fa-solid fa-heart text-[#B8532A] heart-pop text-xs pointer-events-none'
+        : 'fa-regular fa-heart text-[#6B665E] text-xs pointer-events-none';
     }
   }
 
@@ -232,7 +234,7 @@ function actualizarBotonFavoritoModal() {
   if (!btn || !productoModalActual) return;
   const esFav = favoritos.includes(productoModalActual.id);
   btn.innerHTML = esFav
-    ? `<i class="fa-solid fa-heart text-rose-500 heart-pop text-sm"></i>`
+    ? `<i class="fa-solid fa-heart text-[#B8532A] heart-pop text-sm"></i>`
     : `<i class="fa-regular fa-heart text-sm"></i>`;
 }
 
@@ -260,9 +262,9 @@ function toggleSoloInmediata() {
   const btn = document.getElementById('btnFiltroInmediata');
   if (btn) {
     if (soloInmediata) {
-      btn.className = "bg-emerald-600/20 text-emerald-300 border border-emerald-500/60 rounded-xl px-3 py-2.5 text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap shadow-md";
+      btn.className = "bg-[#141413] text-[#FAF8F5] border border-[#141413] rounded-full px-3.5 py-2.5 text-xs font-medium transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap";
     } else {
-      btn.className = "bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-800 rounded-xl px-3 py-2.5 text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap";
+      btn.className = "bg-white hover:border-[#141413] text-[#141413] border border-[#E8E3DC] rounded-full px-3.5 py-2.5 text-xs font-medium transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap";
     }
   }
   renderProductos(obtenerProductosFiltrados());
@@ -303,7 +305,7 @@ function resetearTodosLosFiltros() {
   document.getElementById('btnLimpiarBusqueda')?.classList.add('hidden');
   const btnInm = document.getElementById('btnFiltroInmediata');
   if (btnInm) {
-    btnInm.className = "bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-800 rounded-xl px-3 py-2.5 text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap";
+    btnInm.className = "bg-white hover:border-[#141413] text-[#141413] border border-[#E8E3DC] rounded-full px-3.5 py-2.5 text-xs font-medium transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap";
   }
   cerrarMenusDesplegables();
   actualizarContadorFavoritos();
@@ -378,13 +380,13 @@ function actualizarEstadoSync(tipo, texto) {
   const el = document.getElementById('estadoSync');
   if (!el) return;
   if (tipo === 'cargando') {
-    el.className = "inline-flex items-center gap-1.5 text-zinc-500";
-    el.innerHTML = `<i class="fa-solid fa-rotate fa-spin text-[10px] text-orange-400"></i> ${escapeHTML(texto)}`;
+    el.className = "inline-flex items-center gap-1.5 text-[#9A948A]";
+    el.innerHTML = `<i class="fa-solid fa-rotate fa-spin text-[10px] text-[#B8532A]"></i> ${escapeHTML(texto)}`;
   } else if (tipo === 'ok') {
-    el.className = "inline-flex items-center gap-1.5 text-emerald-400/90";
-    el.innerHTML = `<i class="fa-solid fa-circle-check text-[10px]"></i> ${escapeHTML(texto)}`;
+    el.className = "inline-flex items-center gap-1.5 text-[#6B665E]";
+    el.innerHTML = `<i class="fa-solid fa-circle-check text-[10px] text-[#B8532A]"></i> ${escapeHTML(texto)}`;
   } else {
-    el.className = "inline-flex items-center gap-1.5 text-amber-400";
+    el.className = "inline-flex items-center gap-1.5 text-[#B8532A]";
     el.innerHTML = `<i class="fa-solid fa-wifi text-[10px]"></i> ${escapeHTML(texto)}`;
   }
 }
@@ -417,13 +419,13 @@ function cargarCatalogoDesdeHoja() {
     }
     if (container) {
       container.innerHTML = `
-        <div class="col-span-full bg-zinc-900 border border-zinc-800 p-8 rounded-2xl text-center space-y-3">
-          <i class="fa-solid fa-triangle-exclamation text-amber-400 text-3xl"></i>
-          <h3 class="text-white font-bold">Aviso de Sincronización</h3>
-          <p class="text-rose-400 font-mono text-xs max-w-lg mx-auto bg-black/50 p-2.5 rounded-lg border border-rose-900/40">
-            Google Sheets tardó en responder. Verifica tu conexión a internet.
+        <div class="col-span-full bg-white border border-[#E8E3DC] p-8 rounded-3xl text-center space-y-3">
+          <i class="fa-solid fa-triangle-exclamation text-[#B8532A] text-2xl"></i>
+          <h3 class="font-editorial text-lg text-[#141413]">Aviso de Sincronización</h3>
+          <p class="text-[#6B665E] text-xs max-w-lg mx-auto bg-[#FAF8F5] p-3 rounded-xl border border-[#E8E3DC]">
+            El catálogo tardó en responder. Verifica tu conexión a internet e intenta nuevamente.
           </p>
-          <button onclick="cargarCatalogoDesdeHoja()" class="bg-orange-600 hover:bg-orange-500 text-white font-bold px-4 py-2 rounded-xl text-xs cursor-pointer">
+          <button onclick="cargarCatalogoDesdeHoja()" class="bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium px-5 py-2.5 rounded-full text-xs cursor-pointer">
             Reintentar ahora
           </button>
         </div>
@@ -664,8 +666,8 @@ function generarMenuTallas() {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.dataset.talla = key;
-      btn.className = `${activo ? 'bg-sky-500 text-black font-extrabold border-sky-400 shadow-md' : 'bg-zinc-950 hover:bg-zinc-800 text-zinc-200 border-zinc-800'} px-2 py-2 rounded-xl text-xs transition-all cursor-pointer border flex flex-col items-center justify-center leading-tight`;
-      btn.innerHTML = `<span>${escapeHTML(etiqueta)}</span><span class="text-[9px] ${activo ? 'text-black/75 font-bold' : 'text-zinc-500'}">${count} disp.</span>`;
+      btn.className = `${activo ? 'bg-[#141413] text-[#FAF8F5] font-semibold border-[#141413]' : 'bg-[#FAF8F5] hover:bg-[#F2EFE9] text-[#141413] border-[#E8E3DC]'} px-2 py-2 rounded-xl text-xs transition-all cursor-pointer border flex flex-col items-center justify-center leading-tight`;
+      btn.innerHTML = `<span>${escapeHTML(etiqueta)}</span><span class="text-[9px] ${activo ? 'text-[#E7E3DC]' : 'text-[#9A948A]'}">${count} disp.</span>`;
       return btn;
     };
 
@@ -678,8 +680,8 @@ function generarMenuTallas() {
     labelActiva.textContent = tallaActual === 'todas' ? 'Tallas' : `Talla: ${tallaActual}`;
   }
   if (btnMenu) {
-    btnMenu.classList.toggle('border-sky-500/70', tallaActual !== 'todas');
-    btnMenu.classList.toggle('bg-sky-500/15', tallaActual !== 'todas');
+    btnMenu.classList.toggle('border-[#141413]', tallaActual !== 'todas');
+    btnMenu.classList.toggle('bg-[#F2EFE9]', tallaActual !== 'todas');
   }
 }
 
@@ -713,16 +715,16 @@ function renderCarruselOfertas() {
   carrusel.innerHTML = ofertas.map(p => {
     const pct = Math.round(((p.precioAnteriorUSD - p.precioUSD) / p.precioAnteriorUSD) * 100);
     return `
-      <button type="button" data-action="detalle" data-id="${escapeHTML(p.id)}" class="snap-start shrink-0 w-44 sm:w-48 bg-zinc-900 border border-zinc-800 hover:border-rose-500/50 rounded-2xl p-2.5 text-left transition-all cursor-pointer flex flex-col justify-between gap-2 group">
-        <div class="h-28 rounded-xl bg-zinc-950 relative flex items-center justify-center p-2 overflow-hidden">
+      <button type="button" data-action="detalle" data-id="${escapeHTML(p.id)}" class="snap-start shrink-0 w-44 sm:w-48 bg-white border border-[#E8E3DC] hover:border-[#B8532A]/60 rounded-2xl p-2.5 text-left transition-all cursor-pointer flex flex-col justify-between gap-2 group">
+        <div class="h-32 rounded-xl bg-[#F2EFE9] relative flex items-center justify-center p-2 overflow-hidden">
           <img src="${escapeHTML(p.imagen || IMAGEN_RESPALDO)}" alt="${escapeHTML(p.nombre)}" loading="lazy" onerror="this.src='${IMAGEN_RESPALDO}'" class="max-w-full max-h-full object-contain group-hover:scale-105 transition-transform duration-300">
-          <span class="absolute top-1.5 left-1.5 bg-rose-600 text-white text-[9px] font-black px-1.5 py-0.5 rounded-full">-${pct}%</span>
+          <span class="absolute top-2 left-2 bg-[#B8532A] text-white text-[9px] font-semibold px-2 py-0.5 rounded-full">-${pct}%</span>
         </div>
-        <div class="space-y-0.5">
-          <p class="text-[11px] font-bold text-white line-clamp-1">${escapeHTML(p.nombre)}</p>
+        <div class="space-y-0.5 px-0.5">
+          <p class="text-[11px] font-medium text-[#141413] line-clamp-1">${escapeHTML(p.nombre)}</p>
           <div class="flex items-baseline gap-1.5">
-            <span class="text-xs font-extrabold text-orange-400">$${p.precioUSD.toFixed(2)}</span>
-            <span class="text-[10px] text-zinc-500 line-through">$${p.precioAnteriorUSD.toFixed(2)}</span>
+            <span class="text-xs font-semibold text-[#141413]">$${p.precioUSD.toFixed(2)}</span>
+            <span class="text-[10px] text-[#9A948A] line-through">$${p.precioAnteriorUSD.toFixed(2)}</span>
           </div>
         </div>
       </button>
@@ -829,8 +831,8 @@ function generarBotonesCategoriasDinamicos() {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.dataset.cat = cat;
-    btn.className = `cat-btn ${activo ? 'bg-orange-600 text-white font-bold shadow-md border-orange-500' : 'bg-zinc-950 hover:bg-zinc-800 text-zinc-300 hover:text-white border-zinc-800'} px-3 py-2 rounded-xl text-xs transition-all cursor-pointer border flex items-center justify-between gap-2 text-left`;
-    btn.innerHTML = `<span class="truncate">${escapeHTML(nombre)}</span><span class="text-[10px] px-1.5 py-0.5 rounded-md ${activo ? 'bg-black/25 text-white' : 'bg-zinc-900 text-zinc-400'}">${count}</span>`;
+    btn.className = `cat-btn ${activo ? 'bg-[#141413] text-[#FAF8F5] font-semibold border-[#141413]' : 'bg-[#FAF8F5] hover:bg-[#F2EFE9] text-[#141413] border-[#E8E3DC]'} px-3 py-2 rounded-xl text-xs transition-all cursor-pointer border flex items-center justify-between gap-2 text-left`;
+    btn.innerHTML = `<span class="truncate">${escapeHTML(nombre)}</span><span class="text-[10px] px-1.5 py-0.5 rounded-md ${activo ? 'bg-white/15 text-[#FAF8F5]' : 'bg-white text-[#6B665E]'}">${count}</span>`;
     return btn;
   };
 
@@ -851,8 +853,8 @@ function generarBotonesCategoriasDinamicos() {
     }
   }
   if (btnMenu) {
-    btnMenu.classList.toggle('border-orange-500/70', categoriaActual !== 'todas');
-    btnMenu.classList.toggle('bg-orange-600/15', categoriaActual !== 'todas');
+    btnMenu.classList.toggle('border-[#141413]', categoriaActual !== 'todas');
+    btnMenu.classList.toggle('bg-[#F2EFE9]', categoriaActual !== 'todas');
   }
 }
 
@@ -889,8 +891,8 @@ function generarMenuYBarraMarcas() {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.dataset.marca = marcaKey;
-      btn.className = `${activo ? 'bg-amber-500 text-black font-extrabold border-amber-400 shadow-md' : 'bg-zinc-950 hover:bg-zinc-800 text-zinc-200 border-zinc-800'} px-2.5 py-2 rounded-xl text-xs transition-all cursor-pointer border flex items-center justify-between gap-1.5 text-left`;
-      btn.innerHTML = `<span class="truncate">${escapeHTML(etiqueta)}</span><span class="text-[10px] px-1.5 py-0.5 rounded-md ${activo ? 'bg-black/20 text-black font-bold' : 'bg-zinc-900 text-zinc-400'}">${count}</span>`;
+      btn.className = `${activo ? 'bg-[#141413] text-[#FAF8F5] font-semibold border-[#141413]' : 'bg-[#FAF8F5] hover:bg-[#F2EFE9] text-[#141413] border-[#E8E3DC]'} px-2.5 py-2 rounded-xl text-xs transition-all cursor-pointer border flex items-center justify-between gap-1.5 text-left`;
+      btn.innerHTML = `<span class="truncate">${escapeHTML(etiqueta)}</span><span class="text-[10px] px-1.5 py-0.5 rounded-md ${activo ? 'bg-white/15 text-[#FAF8F5]' : 'bg-white text-[#6B665E]'}">${count}</span>`;
       return btn;
     };
 
@@ -905,7 +907,7 @@ function generarMenuYBarraMarcas() {
     const btnTodas = document.createElement('button');
     btnTodas.type = 'button';
     btnTodas.dataset.marca = 'todas';
-    btnTodas.className = `${marcaActual === 'todas' ? 'bg-amber-500 text-black font-extrabold border-amber-400' : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border-zinc-800'} px-3 py-1.5 rounded-full text-[11px] border transition-all cursor-pointer whitespace-nowrap`;
+    btnTodas.className = `${marcaActual === 'todas' ? 'bg-[#141413] text-[#FAF8F5] font-semibold border-[#141413]' : 'bg-white hover:border-[#141413] text-[#6B665E] border-[#E8E3DC]'} px-3.5 py-1.5 rounded-full text-[11px] border transition-all cursor-pointer whitespace-nowrap`;
     btnTodas.textContent = 'Todas';
     barra.appendChild(btnTodas);
 
@@ -914,8 +916,8 @@ function generarMenuYBarraMarcas() {
       const pill = document.createElement('button');
       pill.type = 'button';
       pill.dataset.marca = marca;
-      pill.className = `${activo ? 'bg-amber-500 text-black font-extrabold border-amber-400 shadow-md' : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border-zinc-800'} px-3 py-1.5 rounded-full text-[11px] border transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5`;
-      pill.innerHTML = `<span>${escapeHTML(marca)}</span><span class="text-[10px] ${activo ? 'text-black/70' : 'text-zinc-500'}">${count}</span>`;
+      pill.className = `${activo ? 'bg-[#141413] text-[#FAF8F5] font-semibold border-[#141413]' : 'bg-white hover:border-[#141413] text-[#141413] border-[#E8E3DC]'} px-3.5 py-1.5 rounded-full text-[11px] border transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5`;
+      pill.innerHTML = `<span>${escapeHTML(marca)}</span><span class="text-[10px] ${activo ? 'text-[#E7E3DC]' : 'text-[#9A948A]'}">${count}</span>`;
       barra.appendChild(pill);
     });
   }
@@ -924,8 +926,8 @@ function generarMenuYBarraMarcas() {
     labelActiva.textContent = marcaActual === 'todas' ? `Marcas (${marcasOrdenadas.length})` : `Marca: ${marcaActual}`;
   }
   if (btnMenu) {
-    btnMenu.classList.toggle('border-amber-500/70', marcaActual !== 'todas');
-    btnMenu.classList.toggle('bg-amber-500/15', marcaActual !== 'todas');
+    btnMenu.classList.toggle('border-[#141413]', marcaActual !== 'todas');
+    btnMenu.classList.toggle('bg-[#F2EFE9]', marcaActual !== 'todas');
   }
 }
 
@@ -968,29 +970,30 @@ function renderFiltrosActivos() {
   };
 
   const chips = [];
+  const chipClass = "bg-[#F2EFE9] text-[#141413] border border-[#E8E3DC] hover:border-[#141413] px-2.5 py-0.5 rounded-full text-[10px] font-medium flex items-center gap-1.5 cursor-pointer transition-colors";
   if (categoriaActual !== 'todas') {
     const visible = categoriaActual.charAt(0).toUpperCase() + categoriaActual.slice(1);
-    chips.push(`<button type="button" onclick="filtrarCategoria('todas')" class="bg-orange-500/15 text-orange-300 border border-orange-500/40 px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 cursor-pointer hover:bg-orange-500/25"><span>${escapeHTML(visible)}</span><i class="fa-solid fa-xmark"></i></button>`);
+    chips.push(`<button type="button" onclick="filtrarCategoria('todas')" class="${chipClass}"><span>${escapeHTML(visible)}</span><i class="fa-solid fa-xmark text-[#6B665E]"></i></button>`);
   }
   if (marcaActual !== 'todas') {
-    chips.push(`<button type="button" onclick="filtrarMarca('todas')" class="bg-amber-500/15 text-amber-300 border border-amber-500/40 px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 cursor-pointer hover:bg-amber-500/25"><span>${escapeHTML(marcaActual)}</span><i class="fa-solid fa-xmark"></i></button>`);
+    chips.push(`<button type="button" onclick="filtrarMarca('todas')" class="${chipClass}"><span>${escapeHTML(marcaActual)}</span><i class="fa-solid fa-xmark text-[#6B665E]"></i></button>`);
   }
   if (tallaActual !== 'todas') {
-    chips.push(`<button type="button" onclick="filtrarTalla('todas')" class="bg-sky-500/15 text-sky-300 border border-sky-500/40 px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 cursor-pointer hover:bg-sky-500/25"><span>Talla ${escapeHTML(tallaActual)}</span><i class="fa-solid fa-xmark"></i></button>`);
+    chips.push(`<button type="button" onclick="filtrarTalla('todas')" class="${chipClass}"><span>Talla ${escapeHTML(tallaActual)}</span><i class="fa-solid fa-xmark text-[#6B665E]"></i></button>`);
   }
   if (precioVal !== 'todos' && etiquetasPrecio[precioVal]) {
-    chips.push(`<button type="button" onclick="limpiarFiltroPrecio()" class="bg-purple-500/15 text-purple-300 border border-purple-500/40 px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 cursor-pointer hover:bg-purple-500/25"><span>${etiquetasPrecio[precioVal]}</span><i class="fa-solid fa-xmark"></i></button>`);
+    chips.push(`<button type="button" onclick="limpiarFiltroPrecio()" class="${chipClass}"><span>${etiquetasPrecio[precioVal]}</span><i class="fa-solid fa-xmark text-[#6B665E]"></i></button>`);
   }
   if (soloInmediata) {
-    chips.push(`<button type="button" onclick="toggleSoloInmediata()" class="bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 cursor-pointer hover:bg-emerald-500/25"><span>⚡ Inmediata</span><i class="fa-solid fa-xmark"></i></button>`);
+    chips.push(`<button type="button" onclick="toggleSoloInmediata()" class="${chipClass}"><span>En Stock</span><i class="fa-solid fa-xmark text-[#6B665E]"></i></button>`);
   }
   if (soloFavoritos) {
-    chips.push(`<button type="button" onclick="toggleSoloFavoritos()" class="bg-rose-500/15 text-rose-300 border border-rose-500/40 px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 cursor-pointer hover:bg-rose-500/25"><span>❤️ Favoritos</span><i class="fa-solid fa-xmark"></i></button>`);
+    chips.push(`<button type="button" onclick="toggleSoloFavoritos()" class="${chipClass}"><span>Favoritos</span><i class="fa-solid fa-xmark text-[#6B665E]"></i></button>`);
   }
 
   if (chips.length > 0) {
-    chips.push(`<button type="button" onclick="compartirEnlaceFiltro()" class="bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 cursor-pointer" title="Copiar enlace directo de esta selección"><i class="fa-solid fa-share-nodes text-orange-400"></i> Compartir enlace</button>`);
-    chips.push(`<button type="button" onclick="resetearTodosLosFiltros()" class="text-[10px] text-zinc-400 hover:text-white underline cursor-pointer ml-1">Limpiar</button>`);
+    chips.push(`<button type="button" onclick="compartirEnlaceFiltro()" class="bg-white hover:border-[#141413] text-[#141413] border border-[#E8E3DC] px-2.5 py-0.5 rounded-full text-[10px] font-medium flex items-center gap-1 cursor-pointer transition-colors" title="Copiar enlace directo de esta selección"><i class="fa-solid fa-share-nodes text-[#B8532A]"></i> Compartir</button>`);
+    chips.push(`<button type="button" onclick="resetearTodosLosFiltros()" class="text-[10px] text-[#6B665E] hover:text-[#141413] underline underline-offset-2 cursor-pointer ml-1">Limpiar</button>`);
     bar.innerHTML = chips.join('');
     bar.classList.remove('hidden');
   } else {
@@ -1080,11 +1083,11 @@ function renderPaginacion(totalItems, totalPaginas) {
 
   const botonesPaginas = paginas.map(p => {
     if (p === '...') {
-      return `<span class="px-2 text-zinc-500 text-xs select-none">…</span>`;
+      return `<span class="px-2 text-[#9A948A] text-xs select-none">…</span>`;
     }
     const activo = p === paginaActual;
     return `
-      <button type="button" data-page="${p}" ${activo ? 'aria-current="page"' : ''} class="min-w-[36px] h-9 px-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${activo ? 'bg-orange-600 text-white border-orange-500 shadow-lg shadow-orange-600/25' : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white border-zinc-800'}">
+      <button type="button" data-page="${p}" ${activo ? 'aria-current="page"' : ''} class="min-w-[36px] h-9 px-2.5 rounded-full text-xs font-medium transition-all cursor-pointer border ${activo ? 'bg-[#141413] text-[#FAF8F5] border-[#141413]' : 'bg-white hover:border-[#141413] text-[#141413] border-[#E8E3DC]'}">
         ${p}
       </button>
     `;
@@ -1092,16 +1095,16 @@ function renderPaginacion(totalItems, totalPaginas) {
 
   nav.innerHTML = `
     <div class="flex flex-wrap items-center justify-center gap-1.5">
-      <button type="button" data-page="${paginaActual - 1}" ${paginaActual <= 1 ? 'disabled' : ''} class="h-9 px-3 rounded-xl text-xs font-bold border border-zinc-800 bg-zinc-900 text-zinc-200 hover:bg-zinc-800 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer flex items-center gap-1.5 transition-all">
+      <button type="button" data-page="${paginaActual - 1}" ${paginaActual <= 1 ? 'disabled' : ''} class="h-9 px-3.5 rounded-full text-xs font-medium border border-[#E8E3DC] bg-white text-[#141413] hover:border-[#141413] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer flex items-center gap-1.5 transition-all">
         <i class="fa-solid fa-chevron-left text-[10px]"></i> <span class="hidden sm:inline">Anterior</span>
       </button>
       ${botonesPaginas}
-      <button type="button" data-page="${paginaActual + 1}" ${paginaActual >= totalPaginas ? 'disabled' : ''} class="h-9 px-3 rounded-xl text-xs font-bold border border-zinc-800 bg-zinc-900 text-zinc-200 hover:bg-zinc-800 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer flex items-center gap-1.5 transition-all">
+      <button type="button" data-page="${paginaActual + 1}" ${paginaActual >= totalPaginas ? 'disabled' : ''} class="h-9 px-3.5 rounded-full text-xs font-medium border border-[#E8E3DC] bg-white text-[#141413] hover:border-[#141413] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer flex items-center gap-1.5 transition-all">
         <span class="hidden sm:inline">Siguiente</span> <i class="fa-solid fa-chevron-right text-[10px]"></i>
       </button>
     </div>
-    <p class="text-[11px] text-zinc-500">
-      Hoja <strong class="text-zinc-300">${paginaActual}</strong> de <strong class="text-zinc-300">${totalPaginas}</strong> · Mostrando ${inicio}–${fin} de ${totalItems} artículos
+    <p class="text-[11px] text-[#9A948A]">
+      Página <strong class="text-[#141413]">${paginaActual}</strong> de <strong class="text-[#141413]">${totalPaginas}</strong> · Mostrando ${inicio}–${fin} de ${totalItems} piezas
     </p>
   `;
 }
@@ -1139,11 +1142,11 @@ function renderProductos(lista) {
   if (lista.length === 0) {
     renderPaginacion(0, 0);
     container.innerHTML = `
-      <div class="col-span-full bg-zinc-900/60 border border-zinc-800 rounded-2xl text-center py-14 px-4 space-y-3">
-        <i class="fa-solid fa-magnifying-glass text-zinc-600 text-2xl"></i>
-        <p class="text-zinc-300 font-semibold text-sm">${soloFavoritos ? 'Aún no tienes artículos en tus favoritos.' : 'No se encontraron artículos con esos filtros.'}</p>
-        <button onclick="resetearTodosLosFiltros()" class="bg-orange-600 hover:bg-orange-500 text-white font-bold text-xs px-4 py-2 rounded-xl cursor-pointer transition-colors">
-          Ver todo el catálogo
+      <div class="col-span-full bg-white border border-[#E8E3DC] rounded-3xl text-center py-14 px-4 space-y-3">
+        <i class="fa-solid fa-magnifying-glass text-[#9A948A] text-2xl"></i>
+        <p class="text-[#141413] font-medium text-sm">${soloFavoritos ? 'Aún no tienes piezas guardadas en favoritos.' : 'No se encontraron piezas con esos filtros.'}</p>
+        <button onclick="resetearTodosLosFiltros()" class="bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium text-xs px-5 py-2.5 rounded-full cursor-pointer transition-colors">
+          Ver toda la colección
         </button>
       </div>
     `;
@@ -1157,77 +1160,65 @@ function renderProductos(lista) {
     const esFav = favoritos.includes(p.id);
     const safeId = escapeHTML(p.id);
     const safeNombre = escapeHTML(p.nombre);
-    const safeCat = escapeHTML(p.categoria);
-    const safeDesc = escapeHTML(p.descripcion);
+    const safeMarcaOCat = escapeHTML((p.marca || p.categoria || 'MAVIKO').toUpperCase());
     const safeImg = escapeHTML(p.imagen || IMAGEN_RESPALDO);
 
     const card = document.createElement('article');
-    card.className = "product-card bg-zinc-900 border border-zinc-800 rounded-2xl p-2.5 sm:p-4 shadow-lg hover:border-orange-500/50 flex flex-col justify-between group";
+    card.className = "product-card bg-white border border-[#E8E3DC] hover:border-[#D4CCC0] rounded-2xl overflow-hidden flex flex-col justify-between group";
 
-    let stockTag = '';
-    if (p.stockTotal <= 0) {
-      stockTag = `<span class="bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[9px] sm:text-[10px] font-bold px-1.5 sm:px-2 py-0.5 rounded-full">Encargo</span>`;
-    } else if (p.stockTotal <= 3) {
-      stockTag = `<span class="bg-amber-500/20 text-amber-400 border border-amber-500/30 text-[9px] sm:text-[10px] font-bold px-1.5 sm:px-2 py-0.5 rounded-full animate-pulse">Últ. ${p.stockTotal}</span>`;
-    } else {
-      stockTag = `<span class="bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[9px] sm:text-[10px] font-bold px-1.5 sm:px-2 py-0.5 rounded-full">⚡ Stock</span>`;
-    }
-
-    let descuentoBadge = '';
+    let badgePrincipal = '';
     let precioAnteriorHTML = '';
     if (p.precioAnteriorUSD > 0) {
       const pct = Math.round(((p.precioAnteriorUSD - p.precioUSD) / p.precioAnteriorUSD) * 100);
-      descuentoBadge = `<span class="bg-rose-600 text-white text-[9px] sm:text-[10px] font-black px-1.5 sm:px-2 py-0.5 rounded-full shadow">-${pct}%</span>`;
-      precioAnteriorHTML = `<span class="text-[10px] sm:text-xs text-zinc-500 line-through mr-1">$${p.precioAnteriorUSD.toFixed(2)}</span>`;
+      badgePrincipal = `<span class="bg-[#B8532A] text-white text-[9px] sm:text-[10px] tracking-wider uppercase font-semibold px-2.5 py-1 rounded-full">-${pct}%</span>`;
+      precioAnteriorHTML = `<span class="text-[11px] text-[#9A948A] line-through mr-1">$${p.precioAnteriorUSD.toFixed(2)}</span>`;
+    } else if (p.stockTotal <= 0) {
+      badgePrincipal = `<span class="bg-white/92 text-[#6B665E] border border-[#E8E3DC] text-[9px] sm:text-[10px] tracking-wider uppercase font-medium px-2.5 py-1 rounded-full">Encargo</span>`;
+    } else if (p.stockTotal <= 3) {
+      badgePrincipal = `<span class="bg-white/92 text-[#B8532A] border border-[#E8E3DC] text-[9px] sm:text-[10px] tracking-wider uppercase font-semibold px-2.5 py-1 rounded-full">Últ. ${p.stockTotal}</span>`;
+    } else {
+      badgePrincipal = `<span class="bg-white/92 text-[#141413] border border-[#E8E3DC] text-[9px] sm:text-[10px] tracking-wider uppercase font-medium px-2.5 py-1 rounded-full">En Stock</span>`;
     }
 
     const tallasDisponibles = p.tieneTallas ? Object.keys(p.mapaTallas).filter(t => p.mapaTallas[t] > 0) : [];
     const textoTallas = p.tieneTallas
-      ? `<p class="text-[10px] sm:text-[11px] text-orange-400 font-semibold mb-1.5 line-clamp-1">Tallas: ${escapeHTML(tallasDisponibles.length > 0 ? tallasDisponibles.join(', ') : 'Encargo')}</p>`
+      ? `<p class="text-[11px] text-[#9A948A] line-clamp-1">Tallas: ${escapeHTML(tallasDisponibles.length > 0 ? tallasDisponibles.join(' · ') : 'Bajo encargo')}</p>`
       : '';
 
     card.innerHTML = `
       <div>
-        <div class="h-36 sm:h-48 rounded-xl bg-zinc-950 overflow-hidden mb-2 sm:mb-3 relative cursor-pointer flex items-center justify-center p-1.5 sm:p-2" data-action="detalle" data-id="${safeId}">
-          <img src="${safeImg}" alt="${safeNombre}" loading="lazy" decoding="async" onerror="this.onerror=null; this.src='${IMAGEN_RESPALDO}';" class="max-w-full max-h-full object-contain group-hover:scale-105 transition-transform duration-300">
+        <div class="aspect-[4/5] bg-[#F2EFE9] overflow-hidden relative cursor-pointer flex items-center justify-center p-3" data-action="detalle" data-id="${safeId}">
+          <img src="${safeImg}" alt="${safeNombre}" loading="lazy" decoding="async" onerror="this.onerror=null; this.src='${IMAGEN_RESPALDO}';" class="max-w-full max-h-full object-contain group-hover:scale-105 transition-transform duration-500">
 
-          <div class="absolute top-1.5 left-1.5 sm:top-2 sm:left-2 flex flex-col gap-1 z-10">
-            <button type="button" data-action="favorito" data-id="${safeId}" class="w-7 h-7 rounded-full bg-black/75 hover:bg-black border border-zinc-700 flex items-center justify-center cursor-pointer transition-colors" title="Guardar en favoritos" aria-label="Guardar en favoritos">
-              <i class="${esFav ? 'fa-solid fa-heart text-rose-500' : 'fa-regular fa-heart text-zinc-300'} text-xs pointer-events-none"></i>
-            </button>
-            ${descuentoBadge}
+          <div class="absolute top-2.5 left-2.5 z-10 pointer-events-none">
+            ${badgePrincipal}
           </div>
 
-          <div class="absolute top-1.5 right-1.5 sm:top-2 sm:right-2 flex flex-col items-end gap-1 pointer-events-none">
-            <span class="hidden sm:inline-block bg-black/80 backdrop-blur-md text-orange-400 text-[10px] font-bold px-2 py-0.5 rounded-full capitalize border border-orange-500/30">${safeCat}</span>
-            ${stockTag}
-          </div>
+          <button type="button" data-action="favorito" data-id="${safeId}" class="absolute top-2.5 right-2.5 z-10 w-8 h-8 rounded-full bg-white/90 hover:bg-white border border-[#E8E3DC] flex items-center justify-center cursor-pointer transition-all active:scale-90" title="Guardar en favoritos" aria-label="Guardar en favoritos">
+            <i class="${esFav ? 'fa-solid fa-heart text-[#B8532A]' : 'fa-regular fa-heart text-[#6B665E]'} text-xs pointer-events-none"></i>
+          </button>
 
-          ${p.videoURL ? `<span class="absolute bottom-1.5 right-1.5 sm:bottom-2 sm:right-2 bg-black/80 text-white text-[9px] sm:text-[10px] px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-md flex items-center gap-1 border border-zinc-700 pointer-events-none"><i class="fa-solid fa-circle-play text-orange-400"></i> Video</span>` : ''}
-
-          <div class="hidden sm:flex absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity items-center justify-center pointer-events-none">
-            <span class="bg-black/90 text-white text-[11px] font-bold px-3 py-1.5 rounded-lg border border-orange-500/50 shadow-md">Ver detalles</span>
-          </div>
+          ${p.videoURL ? `<span class="absolute bottom-2.5 right-2.5 bg-white/90 text-[#141413] text-[9px] sm:text-[10px] px-2 py-0.5 rounded-full flex items-center gap-1 border border-[#E8E3DC] pointer-events-none"><i class="fa-solid fa-play text-[#B8532A] text-[8px]"></i> Video</span>` : ''}
         </div>
 
-        <h3 class="font-bold text-white mb-1 text-xs sm:text-sm cursor-pointer hover:text-orange-400 transition-colors line-clamp-2 sm:line-clamp-1 leading-snug" data-action="detalle" data-id="${safeId}">${safeNombre}</h3>
-        ${textoTallas}
-        <p class="hidden sm:line-clamp-2 text-xs text-zinc-400 mb-3">${safeDesc}</p>
+        <div class="p-3 sm:p-4 pb-1 space-y-1">
+          <p class="text-[9px] sm:text-[10px] tracking-eyebrow font-semibold uppercase text-[#B8532A] truncate">${safeMarcaOCat}</p>
+          <h3 class="font-medium text-[#141413] text-xs sm:text-sm cursor-pointer hover:text-[#B8532A] transition-colors line-clamp-2 sm:line-clamp-1 leading-snug" data-action="detalle" data-id="${safeId}">${safeNombre}</h3>
+          ${textoTallas}
+        </div>
       </div>
-      <div>
-        <div class="flex items-baseline gap-1 mb-2 sm:mb-3 flex-wrap leading-tight">
-          ${precioAnteriorHTML}
-          <span class="text-base sm:text-lg font-extrabold text-orange-400">$${p.precioUSD.toFixed(2)}</span>
-          <span class="text-[10px] sm:text-xs text-zinc-500">/ ${escapeHTML(precioBsTexto)}</span>
+
+      <div class="p-3 sm:p-4 pt-2 space-y-2.5">
+        <div class="flex items-baseline justify-between gap-1 flex-wrap leading-tight">
+          <div class="flex items-baseline">
+            ${precioAnteriorHTML}
+            <span class="text-sm sm:text-base font-semibold text-[#141413]">$${p.precioUSD.toFixed(2)}</span>
+          </div>
+          <span class="text-[10px] sm:text-[11px] text-[#6B665E]">${escapeHTML(precioBsTexto)}</span>
         </div>
-        <div class="flex gap-1.5 sm:gap-2">
-          <button type="button" data-action="detalle" data-id="${safeId}" class="hidden sm:flex bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-bold px-3.5 py-2.5 rounded-xl text-xs transition-colors cursor-pointer items-center justify-center" title="Ver más detalles" aria-label="Ver detalles">
-            <i class="fa-solid fa-eye pointer-events-none"></i>
-          </button>
-          <button type="button" data-action="agregar" data-id="${safeId}" class="flex-grow ${p.stockTotal <= 0 ? 'bg-amber-600 hover:bg-amber-500' : 'bg-orange-600 hover:bg-orange-500'} text-white cursor-pointer shadow-md font-bold py-2 sm:py-2.5 rounded-xl text-[11px] sm:text-xs transition-colors flex items-center justify-center gap-1.5 sm:gap-2">
-            <i class="fa-solid ${p.stockTotal <= 0 ? 'fa-clock' : 'fa-plus'} pointer-events-none"></i> ${p.stockTotal <= 0 ? 'Encargar' : 'Agregar'}
-          </button>
-        </div>
+        <button type="button" data-action="agregar" data-id="${safeId}" class="w-full ${p.stockTotal <= 0 ? 'bg-transparent hover:bg-[#F2EFE9] text-[#141413] border border-[#D8D1C7]' : 'bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5]'} cursor-pointer font-medium py-2 sm:py-2.5 rounded-xl text-[11px] sm:text-xs tracking-wide transition-colors flex items-center justify-center gap-1.5">
+          ${p.stockTotal <= 0 ? 'Solicitar Encargo' : 'Agregar a la Bolsa'}
+        </button>
       </div>
     `;
 
@@ -1333,7 +1324,7 @@ function actualizarVisibilidadBotonInstalar() {
   } else {
     btn.classList.remove('hidden');
     if (eventoInstalacionDirecta) {
-      btn.classList.add('ring-2', 'ring-emerald-400/50');
+      btn.classList.add('border-[#B8532A]');
     }
   }
 }
@@ -1345,7 +1336,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
   const btn = document.getElementById('btnInstalarApp');
   if (btn) {
     btn.classList.remove('hidden');
-    btn.classList.add('ring-2', 'ring-emerald-400/50');
+    btn.classList.add('border-[#B8532A]');
   }
 });
 
@@ -1404,73 +1395,73 @@ function mostrarGuiaInstalacion() {
 
   if (esInApp && !esIOS) {
     box.innerHTML = `
-      <p class="text-amber-300 font-bold flex items-center gap-1.5"><i class="fa-solid fa-triangle-exclamation"></i> Estás en un navegador interno</p>
-      <p>WhatsApp e Instagram no permiten instalar apps directamente. Toca el botón de abajo para abrir <strong>Maviko en Google Chrome</strong> e instalarla en 1 toque:</p>
+      <p class="text-[#B8532A] font-semibold flex items-center gap-1.5"><i class="fa-solid fa-triangle-exclamation"></i> Estás en un navegador interno</p>
+      <p>WhatsApp e Instagram no permiten instalar apps directamente. Toca el botón de abajo para abrir <strong class="text-[#141413]">Maviko en Google Chrome</strong> e instalarla en 1 toque:</p>
     `;
     extra.innerHTML = `
-      <a href="${intentChromeUrl}" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer flex items-center justify-center gap-2">
+      <a href="${intentChromeUrl}" class="w-full bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium py-2.5 rounded-full text-xs cursor-pointer flex items-center justify-center gap-2">
         <i class="fa-brands fa-chrome text-sm"></i> Abrir directo en Chrome para instalar
       </a>
-      <button onclick="copiarEnlaceTienda()" class="w-full bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-bold py-2 rounded-xl text-xs cursor-pointer flex items-center justify-center gap-2 border border-zinc-700">
+      <button onclick="copiarEnlaceTienda()" class="w-full bg-white hover:border-[#141413] text-[#141413] font-medium py-2 rounded-full text-xs cursor-pointer flex items-center justify-center gap-2 border border-[#E8E3DC]">
         <i class="fa-regular fa-copy"></i> Copiar enlace
       </button>
     `;
   } else if (esIOS) {
     box.innerHTML = `
-      <p class="font-bold text-white">Instalar en iPhone / iPad (Safari):</p>
-      <ol class="list-decimal list-inside space-y-2 text-zinc-200">
-        <li>Toca el botón <strong>Compartir</strong> <span class="inline-block bg-zinc-800 px-1.5 py-0.5 rounded border border-zinc-700"><i class="fa-solid fa-arrow-up-from-bracket text-sky-400"></i></span> en la barra inferior de Safari.</li>
-        <li>Desliza hacia abajo y elige <strong>"Agregar a inicio"</strong> <i class="fa-regular fa-square-plus text-emerald-400"></i>.</li>
-        <li>Pulsa <strong>Agregar</strong> arriba a la derecha. ¡Listo!</li>
+      <p class="font-semibold text-[#141413]">Instalar en iPhone / iPad (Safari):</p>
+      <ol class="list-decimal list-inside space-y-2 text-[#6B665E]">
+        <li>Toca el botón <strong class="text-[#141413]">Compartir</strong> <span class="inline-block bg-[#FAF8F5] px-1.5 py-0.5 rounded border border-[#E8E3DC]"><i class="fa-solid fa-arrow-up-from-bracket text-[#B8532A]"></i></span> en la barra inferior de Safari.</li>
+        <li>Desliza hacia abajo y elige <strong class="text-[#141413]">"Agregar a inicio"</strong> <i class="fa-regular fa-square-plus text-[#B8532A]"></i>.</li>
+        <li>Pulsa <strong class="text-[#141413]">Agregar</strong> arriba a la derecha.</li>
       </ol>
     `;
     extra.innerHTML = `
-      <button onclick="toggleModalInstalar(false)" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">
+      <button onclick="toggleModalInstalar(false)" class="w-full bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium py-2.5 rounded-full text-xs cursor-pointer">
         Entendido
       </button>
     `;
   } else if (esNavegadorNoChromeAndroid) {
     box.innerHTML = `
-      <p class="font-bold text-white">Instalar en tu Android (Honor / navegador propio):</p>
-      <p class="text-zinc-300">Para instalación directa en 1 toque, ábrela en <strong>Google Chrome</strong> o agrégala desde el menú de este navegador:</p>
-      <ol class="list-decimal list-inside space-y-1.5 text-zinc-200">
-        <li>Toca <strong>"Abrir en Chrome"</strong> abajo y luego pulsa <strong>App</strong>.</li>
-        <li>O en este navegador toca el menú <strong>(≡ o ⋮)</strong> → <strong>"Añadir a pantalla de inicio"</strong>.</li>
+      <p class="font-semibold text-[#141413]">Instalar en tu Android:</p>
+      <p class="text-[#6B665E]">Para instalación directa en 1 toque, ábrela en <strong class="text-[#141413]">Google Chrome</strong> o agrégala desde el menú de este navegador:</p>
+      <ol class="list-decimal list-inside space-y-1.5 text-[#6B665E]">
+        <li>Toca <strong class="text-[#141413]">"Abrir en Chrome"</strong> abajo y luego pulsa <strong class="text-[#141413]">App</strong>.</li>
+        <li>O en este navegador toca el menú <strong class="text-[#141413]">(≡ o ⋮)</strong> → <strong class="text-[#141413]">"Añadir a pantalla de inicio"</strong>.</li>
       </ol>
     `;
     extra.innerHTML = `
-      <a href="${intentChromeUrl}" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer flex items-center justify-center gap-2">
+      <a href="${intentChromeUrl}" class="w-full bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium py-2.5 rounded-full text-xs cursor-pointer flex items-center justify-center gap-2">
         <i class="fa-brands fa-chrome text-sm"></i> Abrir en Google Chrome
       </a>
-      <button onclick="copiarEnlaceTienda()" class="w-full bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-bold py-2 rounded-xl text-xs cursor-pointer flex items-center justify-center gap-2 border border-zinc-700">
+      <button onclick="copiarEnlaceTienda()" class="w-full bg-white hover:border-[#141413] text-[#141413] font-medium py-2 rounded-full text-xs cursor-pointer flex items-center justify-center gap-2 border border-[#E8E3DC]">
         <i class="fa-regular fa-copy"></i> Copiar enlace
       </button>
     `;
   } else if (esAndroid) {
     box.innerHTML = `
-      <p class="font-bold text-white">Instalar en Android (Chrome):</p>
-      <ol class="list-decimal list-inside space-y-2 text-zinc-200">
-        <li>Toca el menú <strong>⋮</strong> en la esquina superior derecha de Chrome.</li>
-        <li>Selecciona <strong>"Instalar aplicación"</strong> o <strong>"Añadir a pantalla de inicio"</strong>.</li>
-        <li>Confirma tocando <strong>Instalar</strong>.</li>
+      <p class="font-semibold text-[#141413]">Instalar en Android (Chrome):</p>
+      <ol class="list-decimal list-inside space-y-2 text-[#6B665E]">
+        <li>Toca el menú <strong class="text-[#141413]">⋮</strong> en la esquina superior derecha de Chrome.</li>
+        <li>Selecciona <strong class="text-[#141413]">"Instalar aplicación"</strong> o <strong class="text-[#141413]">"Añadir a pantalla de inicio"</strong>.</li>
+        <li>Confirma tocando <strong class="text-[#141413]">Instalar</strong>.</li>
       </ol>
-      <p class="text-[10px] text-zinc-400 pt-1">Nota: Si ya la habías instalado o cerrado el aviso antes, Chrome puede tardar unos minutos en volver a mostrar el diálogo automático.</p>
+      <p class="text-[10px] text-[#9A948A] pt-1">Nota: Si ya la habías instalado o cerrado el aviso antes, Chrome puede tardar unos minutos en mostrar el diálogo automático.</p>
     `;
     extra.innerHTML = `
-      <button onclick="toggleModalInstalar(false)" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">
+      <button onclick="toggleModalInstalar(false)" class="w-full bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium py-2.5 rounded-full text-xs cursor-pointer">
         Entendido
       </button>
     `;
   } else {
     box.innerHTML = `
-      <p class="font-bold text-white">Instalar en tu PC (Chrome / Edge):</p>
-      <ol class="list-decimal list-inside space-y-2 text-zinc-200">
-        <li>Haz clic en el ícono de <strong>instalar</strong> <i class="fa-solid fa-desktop text-emerald-400"></i> en la parte derecha de la barra de direcciones.</li>
-        <li>O abre el menú del navegador y elige <strong>"Instalar Maviko"</strong>.</li>
+      <p class="font-semibold text-[#141413]">Instalar en tu PC (Chrome / Edge):</p>
+      <ol class="list-decimal list-inside space-y-2 text-[#6B665E]">
+        <li>Haz clic en el ícono de <strong class="text-[#141413]">instalar</strong> <i class="fa-solid fa-desktop text-[#B8532A]"></i> en la parte derecha de la barra de direcciones.</li>
+        <li>O abre el menú del navegador y elige <strong class="text-[#141413]">"Instalar Maviko"</strong>.</li>
       </ol>
     `;
     extra.innerHTML = `
-      <button onclick="toggleModalInstalar(false)" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">
+      <button onclick="toggleModalInstalar(false)" class="w-full bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium py-2.5 rounded-full text-xs cursor-pointer">
         Entendido
       </button>
     `;
@@ -1542,9 +1533,9 @@ function seleccionarFotoModalPorIndice(idx) {
   }
 
   Array.from(galeria.children).forEach((el, i) => {
-    el.className = el.className.replace(/border-orange-500 ring-2 ring-orange-500\/20/g, 'border-zinc-800');
+    el.className = el.className.replace(/border-\[#141413\] ring-2 ring-\[#141413\]\/15/g, 'border-[#E8E3DC]');
     if (i === idx) {
-      el.className = el.className.replace('border-zinc-800', 'border-orange-500 ring-2 ring-orange-500/20');
+      el.className = el.className.replace('border-[#E8E3DC]', 'border-[#141413] ring-2 ring-[#141413]/15');
     }
   });
 }
@@ -1571,11 +1562,11 @@ function abrirDetalleProducto(id, pushHist = true) {
   const estadoStock = document.getElementById('estadoStockModal');
   if (estadoStock) {
     if (prod.stockTotal <= 0) {
-      estadoStock.className = "bg-amber-500/15 text-amber-300 text-[10px] font-bold px-2 py-0.5 rounded-md border border-amber-500/30";
-      estadoStock.innerText = "Por Encargo";
+      estadoStock.className = "bg-[#F2EFE9] text-[#6B665E] text-[10px] font-medium px-2.5 py-0.5 rounded-full border border-[#E8E3DC]";
+      estadoStock.innerText = "Bajo Encargo";
     } else {
-      estadoStock.className = "bg-emerald-500/10 text-emerald-400 text-[10px] font-bold px-2 py-0.5 rounded-md border border-emerald-500/20";
-      estadoStock.innerText = `⚡ Entrega Inmediata (${prod.stockTotal})`;
+      estadoStock.className = "bg-white text-[#141413] text-[10px] font-medium px-2.5 py-0.5 rounded-full border border-[#E8E3DC]";
+      estadoStock.innerText = `En Stock (${prod.stockTotal})`;
     }
   }
 
@@ -1609,16 +1600,16 @@ function abrirDetalleProducto(id, pushHist = true) {
     Object.entries(prod.mapaTallas).forEach(([talla, stockTalla]) => {
       const btnTalla = document.createElement('button');
       btnTalla.type = "button";
-      btnTalla.className = "btn-talla bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-bold px-3.5 py-1.5 rounded-xl text-xs border border-zinc-700 transition-all cursor-pointer";
+      btnTalla.className = "btn-talla bg-white hover:border-[#141413] text-[#141413] font-medium px-3.5 py-1.5 rounded-full text-xs border border-[#E8E3DC] transition-all cursor-pointer";
       btnTalla.innerText = stockTalla > 0 ? `${talla} (${stockTalla})` : `${talla} (Encargo)`;
       btnTalla.onclick = () => {
         vibrar();
         document.querySelectorAll('.btn-talla').forEach(b => {
-          b.classList.remove('bg-orange-600', 'text-white', 'border-orange-500');
-          b.classList.add('bg-zinc-800', 'text-zinc-300', 'border-zinc-700');
+          b.classList.remove('bg-[#141413]', 'text-[#FAF8F5]', 'border-[#141413]');
+          b.classList.add('bg-white', 'text-[#141413]', 'border-[#E8E3DC]');
         });
-        btnTalla.classList.remove('bg-zinc-800', 'text-zinc-300', 'border-zinc-700');
-        btnTalla.classList.add('bg-orange-600', 'text-white', 'border-orange-500');
+        btnTalla.classList.remove('bg-white', 'text-[#141413]', 'border-[#E8E3DC]');
+        btnTalla.classList.add('bg-[#141413]', 'text-[#FAF8F5]', 'border-[#141413]');
         tallaSeleccionadaActual = talla;
         labelTalla.innerText = stockTalla > 0 ? `Opción: ${talla} (${stockTalla} disp.)` : `Opción: ${talla} (Por encargo)`;
       };
@@ -1656,7 +1647,7 @@ function abrirDetalleProducto(id, pushHist = true) {
 
   fotosModalActuales.forEach((imgUrl, idx) => {
     const thumb = document.createElement('div');
-    thumb.className = `w-14 h-14 rounded-xl border flex items-center justify-center p-1 bg-zinc-950 cursor-pointer transition-all shrink-0 ${idx === 0 ? 'border-orange-500 ring-2 ring-orange-500/20' : 'border-zinc-800 hover:border-zinc-600'}`;
+    thumb.className = `w-14 h-14 rounded-xl border flex items-center justify-center p-1 bg-[#F2EFE9] cursor-pointer transition-all shrink-0 ${idx === 0 ? 'border-[#141413] ring-2 ring-[#141413]/15' : 'border-[#E8E3DC] hover:border-[#9A948A]'}`;
     thumb.innerHTML = `<img src="${escapeHTML(imgUrl)}" loading="lazy" onerror="this.src='${IMAGEN_RESPALDO}'" class="max-w-full max-h-full object-contain pointer-events-none">`;
     thumb.onclick = () => seleccionarFotoModalPorIndice(idx);
     galeria.appendChild(thumb);
@@ -1664,8 +1655,8 @@ function abrirDetalleProducto(id, pushHist = true) {
 
   if (prod.videoURL) {
     const thumbVideo = document.createElement('div');
-    thumbVideo.className = "w-14 h-14 rounded-xl border border-zinc-800 hover:border-zinc-600 flex flex-col items-center justify-center p-1 bg-zinc-950 text-orange-400 cursor-pointer transition-all shrink-0";
-    thumbVideo.innerHTML = `<i class="fa-solid fa-play text-sm"></i><span class="text-[9px] font-bold mt-0.5 text-zinc-300">Video</span>`;
+    thumbVideo.className = "w-14 h-14 rounded-xl border border-[#E8E3DC] hover:border-[#9A948A] flex flex-col items-center justify-center p-1 bg-[#F2EFE9] text-[#B8532A] cursor-pointer transition-all shrink-0";
+    thumbVideo.innerHTML = `<i class="fa-solid fa-play text-sm"></i><span class="text-[9px] font-semibold mt-0.5 text-[#141413]">Video</span>`;
     thumbVideo.onclick = () => {
       pausarPaseAutomatico();
       fotoPrincipal.classList.add('hidden');
@@ -1674,9 +1665,9 @@ function abrirDetalleProducto(id, pushHist = true) {
       videoPrincipal.src = prod.videoURL;
       videoPrincipal.play().catch(() => {});
       Array.from(galeria.children).forEach(el => {
-        el.className = el.className.replace(/border-orange-500 ring-2 ring-orange-500\/20/g, 'border-zinc-800');
+        el.className = el.className.replace(/border-\[#141413\] ring-2 ring-\[#141413\]\/15/g, 'border-[#E8E3DC]');
       });
-      thumbVideo.className = thumbVideo.className.replace('border-zinc-800', 'border-orange-500 ring-2 ring-orange-500/20');
+      thumbVideo.className = thumbVideo.className.replace('border-[#E8E3DC]', 'border-[#141413] ring-2 ring-[#141413]/15');
     };
     galeria.appendChild(thumbVideo);
   }
@@ -1690,14 +1681,14 @@ function abrirDetalleProducto(id, pushHist = true) {
       fichaList.appendChild(li);
     });
   } else {
-    fichaList.innerHTML = `<li class="text-zinc-500">Sin especificaciones adicionales.</li>`;
+    fichaList.innerHTML = `<li class="text-[#9A948A]">Sin especificaciones adicionales.</li>`;
   }
 
   const btnAgregar = document.getElementById('btnAgregarModal');
-  btnAgregar.className = "flex-grow bg-orange-600 hover:bg-orange-500 active:scale-[0.99] text-white font-bold py-3 px-4 rounded-xl transition-all shadow-lg shadow-orange-600/25 flex items-center justify-center gap-2 cursor-pointer text-xs sm:text-sm";
+  btnAgregar.className = "flex-grow bg-[#141413] hover:bg-[#2B2A28] active:scale-[0.99] text-[#FAF8F5] font-medium py-3 px-4 rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer text-xs sm:text-sm tracking-wide";
   btnAgregar.innerHTML = prod.stockTotal <= 0
-    ? `<i class="fa-solid fa-clock text-sm"></i> <span>Solicitar por Encargo</span>`
-    : `<i class="fa-solid fa-cart-plus text-sm"></i> <span>Agregar al Carrito</span>`;
+    ? `<i class="fa-solid fa-clock text-xs"></i> <span>Solicitar por Encargo</span>`
+    : `<i class="fa-solid fa-bag-shopping text-xs"></i> <span>Agregar a la Bolsa</span>`;
 
   btnAgregar.onclick = () => {
     if (prod.tieneTallas && !tallaSeleccionadaActual) {
@@ -1758,13 +1749,13 @@ function renderProductosRelacionados(prodActual) {
 
   seccion.classList.remove('hidden');
   grid.innerHTML = candidatos.map(r => `
-    <button type="button" data-action="detalle" data-id="${escapeHTML(r.id)}" class="bg-zinc-950 hover:bg-zinc-800/80 border border-zinc-800 hover:border-orange-500/50 rounded-xl p-2 text-left transition-all cursor-pointer flex flex-col justify-between gap-1.5 group">
-      <div class="h-20 rounded-lg bg-black/50 flex items-center justify-center p-1 overflow-hidden">
+    <button type="button" data-action="detalle" data-id="${escapeHTML(r.id)}" class="bg-white hover:border-[#141413] border border-[#E8E3DC] rounded-xl p-2 text-left transition-all cursor-pointer flex flex-col justify-between gap-1.5 group">
+      <div class="h-20 rounded-lg bg-[#F2EFE9] flex items-center justify-center p-1.5 overflow-hidden">
         <img src="${escapeHTML(r.imagen || IMAGEN_RESPALDO)}" alt="${escapeHTML(r.nombre)}" loading="lazy" onerror="this.src='${IMAGEN_RESPALDO}'" class="max-w-full max-h-full object-contain group-hover:scale-105 transition-transform duration-200">
       </div>
       <div>
-        <p class="text-[11px] font-bold text-zinc-200 line-clamp-1">${escapeHTML(r.nombre)}</p>
-        <p class="text-xs font-extrabold text-orange-400">$${r.precioUSD.toFixed(2)}</p>
+        <p class="text-[11px] font-medium text-[#141413] line-clamp-1">${escapeHTML(r.nombre)}</p>
+        <p class="text-xs font-semibold text-[#B8532A]">$${r.precioUSD.toFixed(2)}</p>
       </div>
     </button>
   `).join('');
@@ -1807,30 +1798,30 @@ function cambiarTabGuiaTallas(genero) {
 
   if (btnCab && btnDama) {
     if (genero === 'caballero') {
-      btnCab.className = "bg-orange-600 text-white py-1.5 rounded-lg cursor-pointer transition-colors";
-      btnDama.className = "text-zinc-400 hover:text-white py-1.5 rounded-lg cursor-pointer transition-colors";
+      btnCab.className = "bg-[#141413] text-[#FAF8F5] py-1.5 rounded-full cursor-pointer transition-colors";
+      btnDama.className = "text-[#6B665E] hover:text-[#141413] py-1.5 rounded-full cursor-pointer transition-colors";
     } else {
-      btnDama.className = "bg-orange-600 text-white py-1.5 rounded-lg cursor-pointer transition-colors";
-      btnCab.className = "text-zinc-400 hover:text-white py-1.5 rounded-lg cursor-pointer transition-colors";
+      btnDama.className = "bg-[#141413] text-[#FAF8F5] py-1.5 rounded-full cursor-pointer transition-colors";
+      btnCab.className = "text-[#6B665E] hover:text-[#141413] py-1.5 rounded-full cursor-pointer transition-colors";
     }
   }
 
   const filas = TABLAS_TALLAS[genero] || TABLAS_TALLAS.caballero;
   tabla.innerHTML = `
     <table class="w-full text-center border-collapse">
-      <thead class="bg-zinc-900 text-zinc-400 text-[11px] uppercase">
+      <thead class="bg-[#F2EFE9] text-[#6B665E] text-[11px] uppercase">
         <tr>
-          <th class="py-2 px-3 border-b border-zinc-800">Talla EU / VE</th>
-          <th class="py-2 px-3 border-b border-zinc-800">Talla US</th>
-          <th class="py-2 px-3 border-b border-zinc-800">Largo del pie</th>
+          <th class="py-2 px-3 border-b border-[#E8E3DC]">Talla EU / VE</th>
+          <th class="py-2 px-3 border-b border-[#E8E3DC]">Talla US</th>
+          <th class="py-2 px-3 border-b border-[#E8E3DC]">Largo del pie</th>
         </tr>
       </thead>
-      <tbody class="divide-y divide-zinc-800/70 text-zinc-200">
+      <tbody class="divide-y divide-[#E8E3DC] text-[#141413]">
         ${filas.map(f => `
-          <tr class="hover:bg-zinc-900/60">
-            <td class="py-2 px-3 font-bold text-orange-400">${f.eu}</td>
+          <tr class="hover:bg-[#FAF8F5]">
+            <td class="py-2 px-3 font-semibold text-[#B8532A]">${f.eu}</td>
             <td class="py-2 px-3">${f.us}</td>
-            <td class="py-2 px-3 font-mono text-zinc-300">${f.cm}</td>
+            <td class="py-2 px-3 font-mono text-[#6B665E]">${f.cm}</td>
           </tr>
         `).join('')}
       </tbody>
@@ -1923,13 +1914,13 @@ function cambiarTab(tab) {
   if (tab === 'desc') {
     boxDesc.classList.remove('hidden');
     boxFicha.classList.add('hidden');
-    btnDesc.className = "tab-btn text-orange-400 border-b-2 border-orange-500 pb-2 cursor-pointer transition-colors";
-    btnFicha.className = "tab-btn text-zinc-400 hover:text-zinc-200 pb-2 cursor-pointer transition-colors";
+    btnDesc.className = "tab-btn text-[#141413] border-b-2 border-[#B8532A] pb-2 cursor-pointer transition-colors";
+    btnFicha.className = "tab-btn text-[#6B665E] hover:text-[#141413] pb-2 cursor-pointer transition-colors";
   } else {
     boxDesc.classList.add('hidden');
     boxFicha.classList.remove('hidden');
-    btnFicha.className = "tab-btn text-orange-400 border-b-2 border-orange-500 pb-2 cursor-pointer transition-colors";
-    btnDesc.className = "tab-btn text-zinc-400 hover:text-zinc-200 pb-2 cursor-pointer transition-colors";
+    btnFicha.className = "tab-btn text-[#141413] border-b-2 border-[#B8532A] pb-2 cursor-pointer transition-colors";
+    btnDesc.className = "tab-btn text-[#6B665E] hover:text-[#141413] pb-2 cursor-pointer transition-colors";
   }
 }
 
@@ -2089,9 +2080,9 @@ function actualizarCarritoUI() {
 
   if (carrito.length === 0) {
     listContainer.innerHTML = `
-      <div class="text-center py-16 text-zinc-500 space-y-2">
-        <i class="fa-solid fa-basket-shopping text-3xl mb-2 text-zinc-600"></i>
-        <p class="text-sm font-medium">Tu carrito está vacío</p>
+      <div class="text-center py-16 text-[#9A948A] space-y-2">
+        <i class="fa-solid fa-bag-shopping text-3xl mb-2 text-[#D4CCC0]"></i>
+        <p class="text-sm font-medium text-[#6B665E]">Tu bolsa está vacía</p>
       </div>
     `;
   } else {
@@ -2100,30 +2091,30 @@ function actualizarCarritoUI() {
       const safeNombre = escapeHTML(i.nombre);
       const safeImg = escapeHTML(i.imagen || IMAGEN_RESPALDO);
       const textoTalla = i.tallaSeleccionada
-        ? `<span class="bg-orange-500/20 text-orange-400 text-[10px] font-bold px-1.5 py-0.5 rounded ml-1">${escapeHTML(i.tallaSeleccionada)}</span>`
+        ? `<span class="bg-[#F2EFE9] text-[#B8532A] text-[10px] font-semibold px-1.5 py-0.5 rounded ml-1 border border-[#E8E3DC]">${escapeHTML(i.tallaSeleccionada)}</span>`
         : '';
 
       const itemEl = document.createElement('div');
-      itemEl.className = "py-3 flex items-center justify-between gap-3";
+      itemEl.className = "py-3.5 flex items-center justify-between gap-3";
       itemEl.innerHTML = `
         <div class="flex items-center gap-3 min-w-0">
-          <div class="w-16 h-16 bg-zinc-950 rounded-xl border border-zinc-800 flex items-center justify-center p-1.5 shrink-0">
+          <div class="w-16 h-16 bg-[#F2EFE9] rounded-xl border border-[#E8E3DC] flex items-center justify-center p-1.5 shrink-0">
             <img src="${safeImg}" onerror="this.src='${IMAGEN_RESPALDO}'" class="max-w-full max-h-full object-contain">
           </div>
           <div class="space-y-1 min-w-0">
-            <h4 class="font-bold text-xs text-white leading-snug">${safeNombre} ${textoTalla}</h4>
-            <p class="text-xs text-orange-400 font-semibold">${i.esExterno ? 'Cotización WhatsApp' : '$' + (i.precioUSD * i.cantidad).toFixed(2)}</p>
-            <select data-action="modalidad" data-clave="${safeClave}" class="bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-0.5 text-[10px] font-bold ${i.modalidad === 'Encargo' ? 'text-amber-400' : 'text-emerald-400'}">
-              <option value="Inmediata" ${i.modalidad === 'Inmediata' ? 'selected' : ''}>⚡ Compra Inmediata</option>
-              <option value="Encargo" ${i.modalidad === 'Encargo' ? 'selected' : ''}>📦 Por Encargo</option>
+            <h4 class="font-medium text-xs text-[#141413] leading-snug">${safeNombre} ${textoTalla}</h4>
+            <p class="text-xs text-[#141413] font-semibold">${i.esExterno ? 'Cotización WhatsApp' : '$' + (i.precioUSD * i.cantidad).toFixed(2)}</p>
+            <select data-action="modalidad" data-clave="${safeClave}" class="bg-white border border-[#E8E3DC] rounded-lg px-2 py-0.5 text-[10px] font-medium ${i.modalidad === 'Encargo' ? 'text-[#B8532A]' : 'text-[#141413]'}">
+              <option value="Inmediata" ${i.modalidad === 'Inmediata' ? 'selected' : ''}>Entrega Inmediata</option>
+              <option value="Encargo" ${i.modalidad === 'Encargo' ? 'selected' : ''}>Por Encargo</option>
             </select>
           </div>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
-          <button type="button" data-action="menos" data-clave="${safeClave}" class="w-6 h-6 bg-zinc-800 rounded text-zinc-300 font-bold text-xs cursor-pointer hover:bg-zinc-700 flex items-center justify-center">-</button>
-          <span class="text-xs font-bold w-4 text-center text-white">${i.cantidad}</span>
-          <button type="button" data-action="mas" data-clave="${safeClave}" class="w-6 h-6 bg-zinc-800 rounded text-zinc-300 font-bold text-xs cursor-pointer hover:bg-zinc-700 flex items-center justify-center">+</button>
-          <button type="button" data-action="eliminar" data-clave="${safeClave}" class="w-6 h-6 text-zinc-500 hover:text-rose-400 text-xs cursor-pointer flex items-center justify-center ml-1" title="Eliminar">
+          <button type="button" data-action="menos" data-clave="${safeClave}" class="w-6 h-6 bg-white border border-[#E8E3DC] rounded-full text-[#141413] font-semibold text-xs cursor-pointer hover:border-[#141413] flex items-center justify-center">-</button>
+          <span class="text-xs font-semibold w-4 text-center text-[#141413]">${i.cantidad}</span>
+          <button type="button" data-action="mas" data-clave="${safeClave}" class="w-6 h-6 bg-white border border-[#E8E3DC] rounded-full text-[#141413] font-semibold text-xs cursor-pointer hover:border-[#141413] flex items-center justify-center">+</button>
+          <button type="button" data-action="eliminar" data-clave="${safeClave}" class="w-6 h-6 text-[#9A948A] hover:text-[#B8532A] text-xs cursor-pointer flex items-center justify-center ml-1" title="Eliminar">
             <i class="fa-solid fa-trash-can pointer-events-none"></i>
           </button>
         </div>
@@ -2142,12 +2133,12 @@ function actualizarCarritoUI() {
       descuentoUSD = cuponAplicado.descuentoUSD;
       filaCupon.classList.remove('hidden');
       document.getElementById('montoDescuentoCupon').innerText = descuentoUSD.toFixed(2);
-      msgCupon.className = "text-[11px] font-semibold text-emerald-400";
+      msgCupon.className = "text-[11px] font-medium text-[#141413]";
       msgCupon.innerText = `✓ Cupón ${cuponAplicado.codigo} aplicado (-$${descuentoUSD} USD).`;
       msgCupon.classList.remove('hidden');
     } else {
       filaCupon.classList.add('hidden');
-      msgCupon.className = "text-[11px] font-semibold text-amber-400";
+      msgCupon.className = "text-[11px] font-medium text-[#B8532A]";
       msgCupon.innerText = `El cupón ${cuponAplicado.codigo} requiere una compra mínima de $${cuponAplicado.minCompraUSD} USD.`;
       msgCupon.classList.remove('hidden');
     }
@@ -2183,12 +2174,12 @@ function actualizarCarritoUI() {
     const porcentaje = Math.min(100, (subtotalUSD / META_ENVIO_USD) * 100);
     barraMeta.style.width = `${porcentaje}%`;
     if (subtotalUSD >= META_ENVIO_USD) {
-      barraMeta.classList.replace('bg-orange-500', 'bg-emerald-500');
-      textoMeta.innerHTML = `🎉 <strong class="text-emerald-400">¡Despacho prioritario y embalaje blindado desbloqueado!</strong>`;
+      barraMeta.className = "bg-[#141413] h-full transition-all duration-300";
+      textoMeta.innerHTML = `<strong class="text-[#141413]">Despacho prioritario y embalaje blindado desbloqueado.</strong>`;
     } else {
-      barraMeta.classList.replace('bg-emerald-500', 'bg-orange-500');
+      barraMeta.className = "bg-[#B8532A] h-full transition-all duration-300";
       const faltante = (META_ENVIO_USD - subtotalUSD).toFixed(2);
-      textoMeta.innerHTML = `Te faltan <strong class="text-orange-400">$${faltante}</strong> para despacho prioritario sin costo de embalaje`;
+      textoMeta.innerHTML = `Te faltan <strong class="text-[#B8532A]">$${faltante}</strong> para despacho prioritario sin costo de embalaje`;
     }
   }
 
@@ -2230,27 +2221,27 @@ function mostrarDatosPago() {
     campoRef.classList.remove('hidden');
     box.innerHTML = `
       <div class="flex justify-between items-center mb-1">
-        <p class="font-bold text-orange-400">Datos para Pago Móvil:</p>
-        <div class="flex gap-1">
-          <button type="button" onclick="toggleQRModal(true)" class="bg-zinc-800 hover:bg-zinc-700 text-zinc-300 px-2 py-0.5 rounded text-[10px] font-semibold border border-zinc-700 cursor-pointer">QR</button>
-          <button type="button" onclick="copiarDatosPagoMovil(this)" class="bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white px-2 py-0.5 rounded text-[10px] font-semibold border border-zinc-700 transition-all flex items-center gap-1 cursor-pointer">
-            <i class="fa-regular fa-copy text-orange-400"></i> <span>Copiar</span>
+        <p class="font-semibold text-[#B8532A]">Datos para Pago Móvil:</p>
+        <div class="flex gap-1.5">
+          <button type="button" onclick="toggleQRModal(true)" class="bg-white hover:border-[#141413] text-[#141413] px-2 py-0.5 rounded-full text-[10px] font-medium border border-[#E8E3DC] cursor-pointer">QR</button>
+          <button type="button" onclick="copiarDatosPagoMovil(this)" class="bg-white hover:border-[#141413] text-[#141413] px-2 py-0.5 rounded-full text-[10px] font-medium border border-[#E8E3DC] transition-all flex items-center gap-1 cursor-pointer">
+            <i class="fa-regular fa-copy text-[#B8532A]"></i> <span>Copiar</span>
           </button>
         </div>
       </div>
-      <p class="text-zinc-300"><strong>Banco:</strong> ${DATOS_PAGO_MOVIL.banco} | <strong>CI:</strong> ${DATOS_PAGO_MOVIL.cedula} | <strong>Tel:</strong> ${DATOS_PAGO_MOVIL.telefono}</p>
+      <p class="text-[#6B665E]"><strong class="text-[#141413]">Banco:</strong> ${DATOS_PAGO_MOVIL.banco} | <strong class="text-[#141413]">CI:</strong> ${DATOS_PAGO_MOVIL.cedula} | <strong class="text-[#141413]">Tel:</strong> ${DATOS_PAGO_MOVIL.telefono}</p>
     `;
   } else if (metodo === 'Zelle') {
     campoRef.classList.remove('hidden');
     box.innerHTML = `
-      <p class="font-bold text-orange-400 mb-0.5">Datos para Zelle:</p>
-      <p class="text-zinc-300"><strong>Correo:</strong> pagos@maviko.com | <strong>Titular:</strong> Maviko C.A.</p>
+      <p class="font-semibold text-[#B8532A] mb-0.5">Datos para Zelle:</p>
+      <p class="text-[#6B665E]"><strong class="text-[#141413]">Correo:</strong> pagos@maviko.com | <strong class="text-[#141413]">Titular:</strong> Maviko C.A.</p>
     `;
   } else {
     campoRef.classList.add('hidden');
     box.innerHTML = `
-      <p class="font-bold text-orange-400 mb-0.5">Efectivo contra entrega:</p>
-      <p class="text-zinc-300">Pagas en divisas/efectivo al momento de la entrega acordada.</p>
+      <p class="font-semibold text-[#B8532A] mb-0.5">Efectivo contra entrega:</p>
+      <p class="text-[#6B665E]">Pagas en divisas/efectivo al momento de la entrega acordada.</p>
     `;
   }
 }
@@ -2455,7 +2446,7 @@ async function consultarPedidosCliente() {
   }
 
   const telConsulta = normalizarTelefonoConsulta(tel);
-  resBox.innerHTML = `<p class="text-zinc-400"><i class="fa-solid fa-spinner fa-spin"></i> Consultando puntos y premios...</p>`;
+  resBox.innerHTML = `<p class="text-[#6B665E]"><i class="fa-solid fa-spinner fa-spin text-[#B8532A]"></i> Consultando puntos y beneficios...</p>`;
   try {
     const resp = await fetch(`${WEBHOOK_APPSCRIPT_URL}?telefono=${encodeURIComponent(telConsulta)}`);
     const data = await resp.json();
@@ -2475,16 +2466,16 @@ async function consultarPedidosCliente() {
     const faltan = Math.max(0, meta - puntos);
 
     let html = `
-      <div class="bg-zinc-950 p-3.5 rounded-xl border border-amber-500/30 space-y-2">
+      <div class="bg-white p-4 rounded-2xl border border-[#E8E3DC] space-y-2">
         <div class="flex justify-between items-center">
-          <span class="text-zinc-400 font-semibold">Saldo Maviko Club:</span>
-          <span class="text-lg font-black text-amber-400">${puntos} Puntos</span>
+          <span class="text-[#6B665E] font-medium">Saldo Maviko Club:</span>
+          <span class="text-lg font-semibold text-[#B8532A]">${puntos} Puntos</span>
         </div>
-        <div class="w-full bg-zinc-800 h-2 rounded-full overflow-hidden">
-          <div class="bg-gradient-to-r from-orange-500 to-amber-400 h-full" style="width: ${pct}%"></div>
+        <div class="w-full bg-[#F2EFE9] h-2 rounded-full overflow-hidden">
+          <div class="bg-[#B8532A] h-full" style="width: ${pct}%"></div>
         </div>
-        <p class="text-[11px] text-zinc-300">
-          ${faltan > 0 ? `Te faltan <strong>${faltan} pts</strong> para desbloquear: <span class="text-amber-400">${premioTexto}</span>` : `🎉 ¡Ya desbloqueaste el nivel máximo!`}
+        <p class="text-[11px] text-[#6B665E]">
+          ${faltan > 0 ? `Te faltan <strong class="text-[#141413]">${faltan} pts</strong> para desbloquear: <span class="text-[#B8532A] font-medium">${premioTexto}</span>` : `<strong class="text-[#141413]">Ya desbloqueaste el nivel máximo.</strong>`}
         </p>
       </div>
     `;
@@ -2492,20 +2483,20 @@ async function consultarPedidosCliente() {
     const verificados = [];
     const cupones = Array.isArray(data.cupones) ? data.cupones : [];
     if (cupones.length > 0) {
-      html += `<div class="space-y-1.5"><p class="font-bold text-emerald-400">🎁 Tus Cupones de Regalo Activos:</p>`;
+      html += `<div class="space-y-1.5"><p class="font-semibold text-[#141413]">Tus Cupones Activos:</p>`;
       cupones.forEach(c => {
         const codigo = String(c.codigo || '').trim().toUpperCase();
         const desc = parseFloat(c.descuentoUSD || 0);
         const min = parseFloat(c.minCompraUSD || 0);
         verificados.push({ codigo, descuentoUSD: desc, minCompraUSD: min });
         html += `
-          <div class="bg-emerald-500/10 border border-emerald-500/30 p-2.5 rounded-xl flex justify-between items-center">
+          <div class="bg-white border border-[#E8E3DC] p-3 rounded-xl flex justify-between items-center">
             <div>
-              <p class="font-mono font-bold text-white text-xs">${escapeHTML(codigo)}</p>
-              <p class="text-[10px] text-emerald-300">Descuento: $${desc} USD (Mín. $${min})</p>
+              <p class="font-mono font-semibold text-[#141413] text-xs">${escapeHTML(codigo)}</p>
+              <p class="text-[10px] text-[#B8532A]">Descuento: -$${desc} USD (Mín. $${min})</p>
             </div>
-            <button onclick="aplicarCuponDesdeModal('${escapeHTML(codigo)}', ${desc}, ${min})" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-2.5 py-1.5 rounded-lg text-[10px] cursor-pointer">
-              Usar en Carrito
+            <button onclick="aplicarCuponDesdeModal('${escapeHTML(codigo)}', ${desc}, ${min})" class="bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium px-3 py-1.5 rounded-full text-[10px] cursor-pointer">
+              Aplicar
             </button>
           </div>
         `;
@@ -2518,13 +2509,13 @@ async function consultarPedidosCliente() {
       const codAuto = `MAVIKO${descElegible}-${telDigitos.slice(-4)}`;
       verificados.push({ codigo: codAuto, descuentoUSD: descElegible, minCompraUSD: minElegible });
       html += `
-        <div class="bg-emerald-500/10 border border-emerald-500/30 p-2.5 rounded-xl flex justify-between items-center">
+        <div class="bg-white border border-[#E8E3DC] p-3 rounded-xl flex justify-between items-center">
           <div>
-            <p class="font-mono font-bold text-white text-xs">${escapeHTML(codAuto)}</p>
-            <p class="text-[10px] text-emerald-300">Premio desbloqueado: -$${descElegible} USD (Mín. $${minElegible})</p>
+            <p class="font-mono font-semibold text-[#141413] text-xs">${escapeHTML(codAuto)}</p>
+            <p class="text-[10px] text-[#B8532A]">Beneficio desbloqueado: -$${descElegible} USD (Mín. $${minElegible})</p>
           </div>
-          <button onclick="aplicarCuponDesdeModal('${escapeHTML(codAuto)}', ${descElegible}, ${minElegible})" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-2.5 py-1.5 rounded-lg text-[10px] cursor-pointer">
-            Usar Ahora
+          <button onclick="aplicarCuponDesdeModal('${escapeHTML(codAuto)}', ${descElegible}, ${minElegible})" class="bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium px-3 py-1.5 rounded-full text-[10px] cursor-pointer">
+            Usar ahora
           </button>
         </div>
       `;
@@ -2535,27 +2526,27 @@ async function consultarPedidosCliente() {
     }
 
     if (data.pedidos && data.pedidos.length > 0) {
-      html += `<p class="font-bold text-white pt-1">Historial de Pedidos:</p>`;
+      html += `<p class="font-semibold text-[#141413] pt-1">Historial de Pedidos:</p>`;
       html += data.pedidos.map(p => `
-        <div class="bg-zinc-950 p-3 rounded-xl border border-zinc-800 space-y-1">
-          <div class="flex justify-between font-bold text-white">
+        <div class="bg-white p-3 rounded-xl border border-[#E8E3DC] space-y-1">
+          <div class="flex justify-between font-semibold text-[#141413]">
             <span>${escapeHTML(p.fecha)}</span>
-            <span class="text-amber-400">+${escapeHTML(p.puntos || 0)} pts</span>
+            <span class="text-[#B8532A]">+${escapeHTML(p.puntos || 0)} pts</span>
           </div>
-          <p class="text-zinc-400">${escapeHTML(p.productos)}</p>
+          <p class="text-[#6B665E]">${escapeHTML(p.productos)}</p>
           <div class="flex justify-between text-[11px] pt-1">
-            <span class="text-zinc-300">Estado: <strong>${escapeHTML(p.estado)}</strong></span>
-            <span class="text-emerald-400 font-semibold">Guía: ${escapeHTML(p.guia || 'Pendiente')}</span>
+            <span class="text-[#6B665E]">Estado: <strong class="text-[#141413]">${escapeHTML(p.estado)}</strong></span>
+            <span class="text-[#141413] font-medium">Guía: ${escapeHTML(p.guia || 'Pendiente')}</span>
           </div>
         </div>
       `).join('');
     } else {
-      html += `<p class="text-zinc-500 text-[11px]">Aún no hay compras registradas con este número. ¡Suscríbete al Club VIP para ganar 10 puntos hoy!</p>`;
+      html += `<p class="text-[#9A948A] text-[11px]">Aún no hay compras registradas con este número. Suscríbete al Club VIP para sumar 10 puntos hoy.</p>`;
     }
 
     resBox.innerHTML = html;
   } catch (e) {
-    resBox.innerHTML = `<p class="text-rose-400">Error al consultar el historial. Intenta nuevamente.</p>`;
+    resBox.innerHTML = `<p class="text-[#B8532A]">Error al consultar el historial. Intenta nuevamente.</p>`;
   }
 }
 
@@ -2605,7 +2596,7 @@ async function validarYAplicarCupon() {
     btn.disabled = true;
     btn.innerText = "...";
   }
-  msgEl.className = "text-[11px] font-semibold text-zinc-400";
+  msgEl.className = "text-[11px] font-medium text-[#6B665E]";
   msgEl.innerText = "Verificando cupón con Maviko Club...";
   msgEl.classList.remove('hidden');
 
@@ -2776,12 +2767,12 @@ function mostrarToast(mensaje, titulo = "¡Producto agregado!", ocultarBoton = f
   toastMsg.innerText = mensaje;
 
   if (ocultarBoton) {
-    toastIcon.innerHTML = `<i class="fa-solid fa-bell text-base text-emerald-400"></i>`;
-    toastIcon.className = "w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0";
+    toastIcon.innerHTML = `<i class="fa-solid fa-bell text-sm text-[#B8532A]"></i>`;
+    toastIcon.className = "w-9 h-9 rounded-full bg-[#F2EFE9] text-[#B8532A] flex items-center justify-center shrink-0";
     toastBtn.classList.add('hidden');
   } else {
-    toastIcon.innerHTML = `<i class="fa-solid fa-check text-lg"></i>`;
-    toastIcon.className = "w-9 h-9 rounded-xl bg-orange-500/20 text-orange-400 flex items-center justify-center shrink-0";
+    toastIcon.innerHTML = `<i class="fa-solid fa-check text-sm"></i>`;
+    toastIcon.className = "w-9 h-9 rounded-full bg-[#141413] text-[#FAF8F5] flex items-center justify-center shrink-0";
     toastBtn.classList.remove('hidden');
   }
 
@@ -2799,83 +2790,63 @@ function mostrarToast(mensaje, titulo = "¡Producto agregado!", ocultarBoton = f
 
 const TEMAS_TEMPORADA = {
   navidad: {
-    badge: "🎄 Navidad",
-    badgeClass: "bg-red-600/20 border-red-500/40 text-amber-300",
-    subtitulo: "🎄 Especial Navidad · Regala 100% original",
-    cintilloClass: "bg-gradient-to-r from-red-700 via-emerald-700 to-red-700 text-white text-[11px] font-bold py-1.5 overflow-hidden whitespace-nowrap border-b border-amber-400/40",
-    themeColor: "#b91c1c",
-    luces: true,
-    nieve: true,
+    badge: "Edición Festiva",
+    badgeClass: "bg-[#F2EFE9] border-[#E8E3DC] text-[#B8532A]",
     mensajes: [
-      "🎄 ESPECIAL NAVIDAD MAVIKO · REGALA 100% ORIGINAL",
-      "🎁 ENVÍOS A TODA VENEZUELA (MRW, ZOOM, TEALCA)",
-      "✨ ACUMULA PUNTOS Y CUPONES DE REGALO EN CADA COMPRA",
-      "💵 TASA OFICIAL BCV GARANTIZADA"
+      "Edición Festiva Maviko",
+      "Productos 100% Originales",
+      "Envíos Asegurados · MRW · Zoom · Tealca",
+      "Tasa Oficial BCV"
     ]
   },
   sanvalentin: {
-    badge: "💘 San Valentín",
-    badgeClass: "bg-rose-600/20 border-rose-400/40 text-rose-300",
-    subtitulo: "💘 Regalos 100% originales para sorprender",
-    cintilloClass: "bg-gradient-to-r from-rose-700 via-pink-600 to-rose-700 text-white text-[11px] font-bold py-1.5 overflow-hidden whitespace-nowrap border-b border-rose-400/30",
-    themeColor: "#be123c",
+    badge: "Edición Especial",
+    badgeClass: "bg-[#F2EFE9] border-[#E8E3DC] text-[#B8532A]",
     mensajes: [
-      "💘 ESPECIAL SAN VALENTÍN · REGALOS 100% ORIGINALES",
-      "🎁 ENVÍOS RÁPIDOS A TODA VENEZUELA (MRW, ZOOM, TEALCA)",
-      "✨ GANA PUNTOS Y CUPONES DE REGALO EN CADA COMPRA",
-      "💵 TASA OFICIAL BCV GARANTIZADA"
+      "Selección San Valentín",
+      "Productos 100% Originales",
+      "Envíos Asegurados · MRW · Zoom · Tealca",
+      "Tasa Oficial BCV"
     ]
   },
   madres: {
-    badge: "💐 Día de las Madres",
-    badgeClass: "bg-fuchsia-600/20 border-fuchsia-400/40 text-fuchsia-300",
-    subtitulo: "💐 El regalo perfecto para mamá · 100% original",
-    cintilloClass: "bg-gradient-to-r from-fuchsia-700 via-rose-600 to-amber-600 text-white text-[11px] font-bold py-1.5 overflow-hidden whitespace-nowrap border-b border-fuchsia-400/30",
-    themeColor: "#a21caf",
+    badge: "Día de las Madres",
+    badgeClass: "bg-[#F2EFE9] border-[#E8E3DC] text-[#B8532A]",
     mensajes: [
-      "💐 ESPECIAL DÍA DE LAS MADRES · DETALLES 100% ORIGINALES",
-      "🎁 ENVÍOS A TODA VENEZUELA (MRW, ZOOM, TEALCA)",
-      "✨ GANA PUNTOS Y CUPONES EN MAVIKO CLUB",
-      "💵 TASA OFICIAL BCV GARANTIZADA"
+      "Especial Día de las Madres",
+      "Productos 100% Originales",
+      "Envíos Asegurados · MRW · Zoom · Tealca",
+      "Maviko Club Puntos"
     ]
   },
   padres: {
-    badge: "👔 Día del Padre",
-    badgeClass: "bg-blue-600/20 border-blue-400/40 text-sky-300",
-    subtitulo: "👔 Calzado y accesorios originales para papá",
-    cintilloClass: "bg-gradient-to-r from-blue-800 via-indigo-700 to-slate-800 text-white text-[11px] font-bold py-1.5 overflow-hidden whitespace-nowrap border-b border-sky-400/30",
-    themeColor: "#1d4ed8",
+    badge: "Día del Padre",
+    badgeClass: "bg-[#F2EFE9] border-[#E8E3DC] text-[#141413]",
     mensajes: [
-      "👔 ESPECIAL DÍA DEL PADRE · CALZADO Y ACCESORIOS ORIGINALES",
-      "🎁 ENVÍOS A TODA VENEZUELA (MRW, ZOOM, TEALCA)",
-      "✨ GANA PUNTOS Y CUPONES DE REGALO EN CADA COMPRA",
-      "💵 TASA OFICIAL BCV GARANTIZADA"
+      "Especial Día del Padre",
+      "Calzado y Accesorios 100% Originales",
+      "Envíos Asegurados · MRW · Zoom · Tealca",
+      "Tasa Oficial BCV"
     ]
   },
   clases: {
-    badge: "🎒 Regreso a Clases",
-    badgeClass: "bg-indigo-600/20 border-indigo-400/40 text-indigo-300",
-    subtitulo: "🎒 Morrales, calzado y accesorios 100% originales",
-    cintilloClass: "bg-gradient-to-r from-indigo-700 via-orange-600 to-indigo-700 text-white text-[11px] font-bold py-1.5 overflow-hidden whitespace-nowrap border-b border-indigo-400/30",
-    themeColor: "#4338ca",
+    badge: "Nueva Temporada",
+    badgeClass: "bg-[#F2EFE9] border-[#E8E3DC] text-[#141413]",
     mensajes: [
-      "🎒 REGRESO A CLASES · MORRALES Y CALZADO 100% ORIGINALES",
-      "🚚 ENVÍOS A TODA VENEZUELA (MRW, ZOOM, TEALCA)",
-      "✨ GANA PUNTOS Y CUPONES EN CADA COMPRA",
-      "💵 TASA OFICIAL BCV GARANTIZADA"
+      "Esenciales de Temporada",
+      "Morrales y Calzado 100% Originales",
+      "Envíos Asegurados · MRW · Zoom · Tealca",
+      "Tasa Oficial BCV"
     ]
   },
   halloween: {
-    badge: "🎃 Halloween",
-    badgeClass: "bg-purple-600/20 border-orange-400/50 text-orange-300",
-    subtitulo: "🎃 Ofertas de miedo en productos originales",
-    cintilloClass: "bg-gradient-to-r from-purple-800 via-orange-600 to-purple-800 text-white text-[11px] font-bold py-1.5 overflow-hidden whitespace-nowrap border-b border-orange-400/40",
-    themeColor: "#7e22ce",
+    badge: "Edición Otoño",
+    badgeClass: "bg-[#F2EFE9] border-[#E8E3DC] text-[#B8532A]",
     mensajes: [
-      "🎃 ESPECIAL HALLOWEEN · OFERTAS EN PRODUCTOS ORIGINALES",
-      "🔥 ENVÍOS A TODA VENEZUELA (MRW, ZOOM, TEALCA)",
-      "🎁 GANA PUNTOS Y CUPONES DE REGALO EN CADA COMPRA",
-      "💵 TASA OFICIAL BCV GARANTIZADA"
+      "Selección Especial de Temporada",
+      "Productos 100% Originales",
+      "Envíos Asegurados · MRW · Zoom · Tealca",
+      "Tasa Oficial BCV"
     ]
   }
 };
@@ -2936,7 +2907,7 @@ function aplicarTemaTemporada() {
   const badge = document.getElementById('badgeTemporada');
   if (badge) {
     badge.textContent = cfg.badge;
-    badge.className = `inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${cfg.badgeClass}`;
+    badge.className = `inline-flex items-center gap-1 text-[10px] tracking-wider uppercase font-medium px-2.5 py-0.5 rounded-full border ${cfg.badgeClass}`;
   }
 
   const subtitulo = document.getElementById('subtituloMarca');
@@ -2944,24 +2915,11 @@ function aplicarTemaTemporada() {
     subtitulo.textContent = cfg.subtitulo;
   }
 
-  const cintillo = document.getElementById('cintilloTemporada');
   const marquee = document.getElementById('textoMarquee');
-  if (cintillo && cfg.cintilloClass) {
-    cintillo.className = cfg.cintilloClass;
-  }
   if (marquee && Array.isArray(cfg.mensajes)) {
-    const duplicados = [...cfg.mensajes, ...cfg.mensajes];
-    marquee.innerHTML = duplicados.map(m => `<span>${escapeHTML(m)}</span>`).join('');
-  }
-
-  if (cfg.luces) {
-    document.getElementById('lucesTemporada')?.classList.remove('hidden');
-  }
-  if (cfg.nieve) {
-    crearCoposNieve();
-  }
-  if (cfg.themeColor) {
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', cfg.themeColor);
+    marquee.innerHTML = cfg.mensajes
+      .map(m => `<span>${escapeHTML(m)}</span>`)
+      .join('<span class="text-[#D4CCC0]">·</span>');
   }
 }
 
