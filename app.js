@@ -17,17 +17,20 @@ const MARCAS_CONOCIDAS = [
   "Nautica", "US Polo", "Kenneth Cole", "Nine West", "Aldo", "Hollister", "Abercrombie", "Old Navy", "Gap",
   "Zara", "Shein", "CeraVe", "La Roche-Posay", "Eucerin", "Neutrogena", "Cetaphil",
   "The Ordinary", "Garnier", "L'Oreal", "Maybelline", "MAC", "Rare Beauty", "Sheglam", "Revlon", "NYX", "Dior",
-  "Chanel", "Carolina Herrera", "Paco Rabanne", "Lattafa", "Armaf", "Rasasi", "Afnan", "Bharara",
-  "Versace", "Armani", "Casio", "G-Shock", "Fossil", "Invicta",
+  "Chanel", "Carolina Herrera", "Paco Rabanne", "Ard Al Zaafaran", "Maison Alhambra", "Al Haramain",
+  "Lattafa", "Armaf", "Rasasi", "Afnan", "Bharara", "Paris Hilton", "Shakira", "Sofia Vergara", "Nina Ricci", "CR7", "Jessica Twain",
+  "Versace", "Armani", "Curren", "Casio", "G-Shock", "Fossil", "Invicta",
   "Stanley", "Yeti", "Owala", "Jansport", "Kipling", "Totto", "The North Face", "Columbia", "Champion",
-  "Levi's", "Oakley", "Ray-Ban", "Apple", "Samsung", "Xiaomi", "JBL", "Sony", "Anker",
+  "Levi's", "Oakley", "Ray-Ban", "Apple", "Samsung", "Xiaomi", "JBL", "Sony", "Anker", "Marsriva", "WGP",
   "Nivea", "Bioderma", "Isdin", "Vichy", "Avene", "Clinique", "Estee Lauder",
-  "Kylie", "Fenty", "Sol de Janeiro", "Tree Hut", "Olaplex", "Pantene", "Dove"
+  "Kylie", "Fenty", "Sol de Janeiro", "Tree Hut", "Olaplex", "Pantene", "Dove",
+  "Lady Speed Stick", "Speed Stick", "Sedal"
 ];
 
 const ALIAS_MARCAS = {
   caterpillar: "CAT",
-  cat: "CAT"
+  cat: "CAT",
+  "la roche": "La Roche-Posay"
 };
 
 const STORAGE_KEYS = {
@@ -361,31 +364,45 @@ function resetearTodosLosFiltros() {
   renderProductos(obtenerProductosFiltrados());
 }
 
+function limpiarFrasesInspiracion(txt) {
+  return (txt || '')
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\([^)]*(?:inspirad[oa]|similar|dupe|version|estilo)[^)]*\)/gi, ' ')
+    .replace(/(?:inspirad[oa]\s+en|similar\s+a|dupe\s+de|version\s+de)[^.,;\n]*/gi, ' ');
+}
+
 function detectarMarca(item) {
   const marcaExplicita = (item.marca || '').trim();
   if (marcaExplicita) {
     return ALIAS_MARCAS[marcaExplicita.toLowerCase()] || marcaExplicita;
   }
 
-  const texto = `${item.nombre || ''} ${item.descripcion || ''}`
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "");
+  const nombreLimpio = limpiarFrasesInspiracion(item.nombre);
+  const descLimpia = limpiarFrasesInspiracion(item.descripcion);
   const catNorm = (item.categoria || '').toLowerCase();
 
-  for (const m of MARCAS_CONOCIDAS) {
-    const mNorm = m.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-    const esc = mNorm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const regex = new RegExp(`(?:^|[^a-zA-Z0-9])${esc}(?:$|[^a-zA-Z0-9])`, 'i');
-    if (regex.test(texto)) {
-      if (mNorm.toLowerCase() === 'dc') {
-        const esVoltaje = /\bdc\s*\d+\s*v\b|\bups\b|\brouter\b|\bvolt/i.test(texto);
-        const esModa = /zapat|calzad|ropa|franela|gorra|bolso|morral/i.test(catNorm) || /\bdc\s*shoes?\b/i.test(texto);
-        if (esVoltaje || !esModa) continue;
+  const buscarEnTexto = (txt) => {
+    for (const m of MARCAS_CONOCIDAS) {
+      const mNorm = m.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+      const esc = mNorm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = new RegExp(`(?:^|[^a-zA-Z0-9])${esc}(?:$|[^a-zA-Z0-9])`, 'i');
+      if (regex.test(txt)) {
+        if (mNorm.toLowerCase() === 'dc') {
+          const esVoltaje = /\bdc\s*\d+\s*v\b|\bups\b|\brouter\b|\bvolt/i.test(txt);
+          const esModa = /zapat|calzad|ropa|franela|gorra|bolso|morral/i.test(catNorm) || /\bdc\s*shoes?\b/i.test(txt);
+          if (esVoltaje || !esModa) continue;
+        }
+        return ALIAS_MARCAS[m.toLowerCase()] || m;
       }
-      return ALIAS_MARCAS[m.toLowerCase()] || m;
     }
-  }
-  return '';
+    if (/\b(effaclar|anthelios|mela\s*b3|retinol\s*b3|hyalu\s*b5|pure\s*vitamin\s*c12|cicaplast|la\s*roche)\b/i.test(txt)) {
+      return "La Roche-Posay";
+    }
+    return '';
+  };
+
+  return buscarEnTexto(nombreLimpio) || buscarEnTexto(descLimpia);
 }
 
 function guardarDatosCliente() {
@@ -433,7 +450,7 @@ function actualizarEstadoSync(tipo, texto) {
   const el = document.getElementById('estadoSync');
   if (!el) return;
   if (tipo === 'cargando') {
-    el.className = "inline-flex items-center gap-1.5 text-[#9A948A]";
+    el.className = "inline-flex items-center gap-1.5 text-[#6B665E]";
     el.innerHTML = `<i class="fa-solid fa-rotate fa-spin text-[10px] text-[#B8532A]"></i> ${escapeHTML(texto)}`;
   } else if (tipo === 'ok') {
     el.className = "inline-flex items-center gap-1.5 text-[#6B665E]";
@@ -449,7 +466,7 @@ function cargarCatalogoDesdeCache() {
   if (cache && Array.isArray(cache.productos) && cache.productos.length > 0) {
     const normalizados = cache.productos.map(p => ({
       ...p,
-      marca: p.marca === 'DC' ? detectarMarca({ ...p, marca: '' }) : (p.marca || detectarMarca(p))
+      marca: detectarMarca({ ...p, marca: '' }) || ''
     }));
     productos = surtirProductosPorCategoria(normalizados);
     aplicarFiltrosDesdeURL();
@@ -724,7 +741,7 @@ function generarMenuTallas() {
       btn.type = 'button';
       btn.dataset.talla = key;
       btn.className = `${activo ? 'bg-[#141413] text-[#FAF8F5] font-semibold border-[#141413]' : 'bg-[#FAF8F5] hover:bg-[#F2EFE9] text-[#141413] border-[#E8E3DC]'} px-2 py-2 rounded-xl text-xs transition-all cursor-pointer border flex flex-col items-center justify-center leading-tight`;
-      btn.innerHTML = `<span>${escapeHTML(etiqueta)}</span><span class="text-[9px] ${activo ? 'text-[#E7E3DC]' : 'text-[#9A948A]'}">${count} disp.</span>`;
+      btn.innerHTML = `<span>${escapeHTML(etiqueta)}</span><span class="text-[9px] ${activo ? 'text-[#E7E3DC]' : 'text-[#6B665E]'}">${count} disp.</span>`;
       return btn;
     };
 
@@ -781,7 +798,7 @@ function renderCarruselOfertas() {
           <p class="text-[11px] font-medium text-[#141413] line-clamp-1">${escapeHTML(p.nombre)}</p>
           <div class="flex items-baseline gap-1.5">
             <span class="text-xs font-semibold text-[#141413]">$${p.precioUSD.toFixed(2)}</span>
-            <span class="text-[10px] text-[#9A948A] line-through">$${p.precioAnteriorUSD.toFixed(2)}</span>
+            <span class="text-[10px] text-[#6B665E] line-through">$${p.precioAnteriorUSD.toFixed(2)}</span>
           </div>
         </div>
       </button>
@@ -974,7 +991,7 @@ function generarMenuYBarraMarcas() {
       pill.type = 'button';
       pill.dataset.marca = marca;
       pill.className = `${activo ? 'bg-[#141413] text-[#FAF8F5] font-semibold border-[#141413]' : 'bg-white hover:border-[#141413] text-[#141413] border-[#E8E3DC]'} px-3.5 py-1.5 rounded-full text-[11px] border transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5`;
-      pill.innerHTML = `<span>${escapeHTML(marca)}</span><span class="text-[10px] ${activo ? 'text-[#E7E3DC]' : 'text-[#9A948A]'}">${count}</span>`;
+      pill.innerHTML = `<span>${escapeHTML(marca)}</span><span class="text-[10px] ${activo ? 'text-[#E7E3DC]' : 'text-[#6B665E]'}">${count}</span>`;
       barra.appendChild(pill);
     });
   }
@@ -1197,7 +1214,7 @@ function renderProductos(lista) {
     renderPaginacion(0, 0);
     container.innerHTML = `
       <div class="col-span-full bg-white border border-[#E8E3DC] rounded-3xl text-center py-14 px-4 space-y-3">
-        <i class="fa-solid fa-magnifying-glass text-[#9A948A] text-2xl"></i>
+        <i class="fa-solid fa-magnifying-glass text-[#6B665E] text-2xl"></i>
         <p class="text-[#141413] font-medium text-sm">${soloFavoritos ? 'Aún no tienes piezas guardadas en favoritos.' : 'No se encontraron piezas con esos filtros.'}</p>
         <button onclick="resetearTodosLosFiltros()" class="bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium text-xs px-5 py-2.5 rounded-full cursor-pointer transition-colors">
           Ver toda la colección
@@ -1225,7 +1242,7 @@ function renderProductos(lista) {
     if (p.precioAnteriorUSD > 0) {
       const pct = Math.round(((p.precioAnteriorUSD - p.precioUSD) / p.precioAnteriorUSD) * 100);
       badgePrincipal = `<span class="bg-[#B8532A] text-white text-[9px] sm:text-[10px] tracking-wider uppercase font-semibold px-2.5 py-1 rounded-full">-${pct}%</span>`;
-      precioAnteriorHTML = `<span class="text-[11px] text-[#9A948A] line-through mr-1">$${p.precioAnteriorUSD.toFixed(2)}</span>`;
+      precioAnteriorHTML = `<span class="text-[11px] text-[#6B665E] line-through mr-1">$${p.precioAnteriorUSD.toFixed(2)}</span>`;
     } else if (p.stockTotal <= 0) {
       badgePrincipal = `<span class="bg-white/92 text-[#6B665E] border border-[#E8E3DC] text-[9px] sm:text-[10px] tracking-wider uppercase font-medium px-2.5 py-1 rounded-full">Encargo</span>`;
     } else if (p.stockTotal <= 3) {
@@ -1236,7 +1253,7 @@ function renderProductos(lista) {
 
     const tallasDisponibles = p.tieneTallas ? Object.keys(p.mapaTallas).filter(t => p.mapaTallas[t] > 0) : [];
     const textoTallas = p.tieneTallas
-      ? `<p class="text-[11px] text-[#9A948A] line-clamp-1">Tallas: ${escapeHTML(tallasDisponibles.length > 0 ? tallasDisponibles.join(' · ') : 'Bajo encargo')}</p>`
+      ? `<p class="text-[11px] text-[#6B665E] line-clamp-1">Tallas: ${escapeHTML(tallasDisponibles.length > 0 ? tallasDisponibles.join(' · ') : 'Bajo encargo')}</p>`
       : '';
 
     card.innerHTML = `
@@ -1499,7 +1516,7 @@ function mostrarGuiaInstalacion() {
         <li>Selecciona <strong class="text-[#141413]">"Instalar aplicación"</strong> o <strong class="text-[#141413]">"Añadir a pantalla de inicio"</strong>.</li>
         <li>Confirma tocando <strong class="text-[#141413]">Instalar</strong>.</li>
       </ol>
-      <p class="text-[10px] text-[#9A948A] pt-1">Nota: Si ya la habías instalado o cerrado el aviso antes, Chrome puede tardar unos minutos en mostrar el diálogo automático.</p>
+      <p class="text-[10px] text-[#6B665E] pt-1">Nota: Si ya la habías instalado o cerrado el aviso antes, Chrome puede tardar unos minutos en mostrar el diálogo automático.</p>
     `;
     extra.innerHTML = `
       <button onclick="toggleModalInstalar(false)" class="w-full bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium py-2.5 rounded-full text-xs cursor-pointer">
@@ -1735,7 +1752,7 @@ function abrirDetalleProducto(id, pushHist = true) {
       fichaList.appendChild(li);
     });
   } else {
-    fichaList.innerHTML = `<li class="text-[#9A948A]">Sin especificaciones adicionales.</li>`;
+    fichaList.innerHTML = `<li class="text-[#6B665E]">Sin especificaciones adicionales.</li>`;
   }
 
   const btnAgregar = document.getElementById('btnAgregarModal');
@@ -2142,7 +2159,7 @@ function actualizarCarritoUI() {
 
   if (carrito.length === 0) {
     listContainer.innerHTML = `
-      <div class="text-center py-20 px-4 text-[#9A948A] space-y-3">
+      <div class="text-center py-20 px-4 text-[#6B665E] space-y-3">
         <div class="w-14 h-14 mx-auto rounded-full bg-white border border-[#E8E3DC] flex items-center justify-center text-[#B8532A]">
           <i class="fa-solid fa-bag-shopping text-xl"></i>
         </div>
@@ -2184,7 +2201,7 @@ function actualizarCarritoUI() {
           <button type="button" data-action="menos" data-clave="${safeClave}" class="w-6 h-6 bg-white border border-[#E8E3DC] rounded-full text-[#141413] font-semibold text-xs cursor-pointer hover:border-[#141413] flex items-center justify-center">-</button>
           <span class="text-xs font-semibold w-4 text-center text-[#141413]">${i.cantidad}</span>
           <button type="button" data-action="mas" data-clave="${safeClave}" class="w-6 h-6 bg-white border border-[#E8E3DC] rounded-full text-[#141413] font-semibold text-xs cursor-pointer hover:border-[#141413] flex items-center justify-center">+</button>
-          <button type="button" data-action="eliminar" data-clave="${safeClave}" class="w-6 h-6 text-[#9A948A] hover:text-[#B8532A] text-xs cursor-pointer flex items-center justify-center ml-1" title="Eliminar">
+          <button type="button" data-action="eliminar" data-clave="${safeClave}" class="w-6 h-6 text-[#6B665E] hover:text-[#B8532A] text-xs cursor-pointer flex items-center justify-center ml-1" title="Eliminar">
             <i class="fa-solid fa-trash-can pointer-events-none"></i>
           </button>
         </div>
@@ -2611,7 +2628,7 @@ async function consultarPedidosCliente() {
         </div>
       `).join('');
     } else {
-      html += `<p class="text-[#9A948A] text-[11px]">Aún no hay compras registradas con este número. Suscríbete al Club VIP para sumar 10 puntos hoy.</p>`;
+      html += `<p class="text-[#6B665E] text-[11px]">Aún no hay compras registradas con este número. Suscríbete al Club VIP para sumar 10 puntos hoy.</p>`;
     }
 
     resBox.innerHTML = html;
