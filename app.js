@@ -18,8 +18,9 @@ const MARCAS_CONOCIDAS = [
   "Zara", "Shein", "CeraVe", "La Roche-Posay", "Eucerin", "Neutrogena", "Cetaphil",
   "The Ordinary", "Garnier", "L'Oreal", "Maybelline", "MAC", "Rare Beauty", "Sheglam", "Revlon", "NYX", "Dior",
   "Chanel", "Carolina Herrera", "Paco Rabanne", "Ard Al Zaafaran", "Maison Alhambra", "Al Haramain",
-  "Lattafa", "Armaf", "Rasasi", "Afnan", "Bharara", "Paris Hilton", "Shakira", "Sofia Vergara", "Nina Ricci", "CR7", "Jessica Twain",
-  "Versace", "Armani", "Curren", "Casio", "G-Shock", "Fossil", "Invicta",
+  "Lattafa", "Armaf", "Rasasi", "Afnan", "Bharara", "Riiffs", "Nusuk", "Arabiyat Prestige",
+  "Paris Hilton", "Shakira", "Sofia Vergara", "Nina Ricci", "CR7", "Jessica Twain",
+  "Versace", "Armani", "Curren", "Casio", "G-Shock", "Fossil", "Invicta", "Bearcliff", "Palmers",
   "Stanley", "Yeti", "Owala", "Jansport", "Kipling", "Totto", "The North Face", "Columbia", "Champion",
   "Levi's", "Oakley", "Ray-Ban", "Apple", "Samsung", "Xiaomi", "JBL", "Sony", "Anker", "Marsriva", "WGP",
   "Nivea", "Bioderma", "Isdin", "Vichy", "Avene", "Clinique", "Estee Lauder",
@@ -2647,6 +2648,11 @@ function cerrarSesionCuenta() {
   } catch (e) {}
   const inputCons = document.getElementById('inputTelefonoConsulta');
   if (inputCons) inputCons.value = '';
+  const telCheckout = document.getElementById('telefonoCliente');
+  if (telCheckout) telCheckout.value = '';
+  const telPerfil = document.getElementById('perfilTelefono');
+  if (telPerfil) telPerfil.value = '';
+  cambiarTabCuenta('pedidos');
   document.getElementById('cuentaEstadoPanel')?.classList.add('hidden');
   document.getElementById('cuentaEstadoAcceso')?.classList.remove('hidden');
   actualizarUIHeaderCuenta();
@@ -2791,10 +2797,13 @@ async function consultarPedidosCliente(silencioso = false) {
     }
   } catch (e) {}
 
+  const panelEl = document.getElementById('cuentaEstadoPanel');
+  const estabaOculto = panelEl?.classList.contains('hidden');
   actualizarUIHeaderCuenta();
   sincronizarVistaPerfilCuenta();
   document.getElementById('cuentaEstadoAcceso')?.classList.add('hidden');
-  document.getElementById('cuentaEstadoPanel')?.classList.remove('hidden');
+  panelEl?.classList.remove('hidden');
+  if (estabaOculto) cambiarTabCuenta('pedidos');
 
   const locales = leerPedidosLocales(tel);
   if (pedidosBox && !silencioso) {
