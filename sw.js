@@ -1,4 +1,4 @@
-const CACHE_NAME = 'maviko-cache-v27';
+const CACHE_NAME = 'maviko-cache-v28';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
