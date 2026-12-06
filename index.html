@@ -110,9 +110,9 @@
 
       <div class="flex items-center gap-2 shrink-0">
         <!-- BOTÓN INSTALAR APP DISCRETO -->
-        <button id="btnInstalarApp" onclick="accionInstalarApp()" class="border border-[#E8E3DC] bg-white hover:border-[#141413] text-[#141413] px-2.5 sm:px-3 py-2 rounded-full text-xs font-medium transition-all active:scale-95 flex items-center gap-1.5 cursor-pointer shrink-0" title="Instalar Maviko App en tu dispositivo">
+        <button id="btnInstalarApp" onclick="accionInstalarApp()" class="border border-[#E8E3DC] bg-white hover:border-[#141413] text-[#141413] w-9 h-9 sm:w-auto sm:h-auto sm:px-3 sm:py-2 rounded-full text-xs font-medium transition-all active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer shrink-0" title="Instalar Maviko App en tu dispositivo" aria-label="Instalar Maviko App">
           <i id="iconoInstalarApp" class="fa-solid fa-download text-[11px] text-[#6B665E]"></i>
-          <span id="textoInstalarApp">App</span>
+          <span id="textoInstalarApp" class="hidden sm:inline">App</span>
         </button>
 
         <!-- BOTÓN FAVORITOS -->

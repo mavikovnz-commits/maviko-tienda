@@ -370,12 +370,20 @@ function detectarMarca(item) {
   const texto = `${item.nombre || ''} ${item.descripcion || ''}`
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "");
+  const catNorm = (item.categoria || '').toLowerCase();
 
   for (const m of MARCAS_CONOCIDAS) {
     const mNorm = m.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
     const esc = mNorm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const regex = new RegExp(`(?:^|[^a-zA-Z0-9])${esc}(?:$|[^a-zA-Z0-9])`, 'i');
-    if (regex.test(texto)) return ALIAS_MARCAS[m.toLowerCase()] || m;
+    if (regex.test(texto)) {
+      if (mNorm.toLowerCase() === 'dc') {
+        const esVoltaje = /\bdc\s*\d+\s*v\b|\bups\b|\brouter\b|\bvolt/i.test(texto);
+        const esModa = /zapat|calzad|ropa|franela|gorra|bolso|morral/i.test(catNorm) || /\bdc\s*shoes?\b/i.test(texto);
+        if (esVoltaje || !esModa) continue;
+      }
+      return ALIAS_MARCAS[m.toLowerCase()] || m;
+    }
   }
   return '';
 }
@@ -439,7 +447,10 @@ function actualizarEstadoSync(tipo, texto) {
 function cargarCatalogoDesdeCache() {
   const cache = leerJSONStorage(STORAGE_KEYS.CATALOGO, null);
   if (cache && Array.isArray(cache.productos) && cache.productos.length > 0) {
-    const normalizados = cache.productos.map(p => ({ ...p, marca: p.marca || detectarMarca(p) }));
+    const normalizados = cache.productos.map(p => ({
+      ...p,
+      marca: p.marca === 'DC' ? detectarMarca({ ...p, marca: '' }) : (p.marca || detectarMarca(p))
+    }));
     productos = surtirProductosPorCategoria(normalizados);
     aplicarFiltrosDesdeURL();
     generarBotonesCategoriasDinamicos();
@@ -2125,6 +2136,9 @@ function actualizarCarritoUI() {
   const boxMetaEnvio = document.getElementById('boxMetaEnvio');
   if (checkoutFooter) checkoutFooter.classList.toggle('hidden', carrito.length === 0);
   if (boxMetaEnvio) boxMetaEnvio.classList.toggle('hidden', carrito.length === 0);
+  if (carrito.length === 0) {
+    document.getElementById('bannerCarritoPendiente')?.classList.add('hidden');
+  }
 
   if (carrito.length === 0) {
     listContainer.innerHTML = `
