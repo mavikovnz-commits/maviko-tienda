@@ -175,6 +175,36 @@ function barajarProductos(lista) {
   return copia;
 }
 
+// Intercala productos por categoría (round-robin) priorizando entrega inmediata para lograr una vitrina surtida
+function surtirProductosPorCategoria(lista) {
+  const intercalar = (sublista) => {
+    const grupos = new Map();
+    sublista.forEach(item => {
+      const cat = (item.categoria || 'otros').toLowerCase();
+      if (!grupos.has(cat)) grupos.set(cat, []);
+      grupos.get(cat).push(item);
+    });
+
+    const colas = barajarProductos([...grupos.values()].map(items => barajarProductos(items)));
+    const resultado = [];
+    let activos = true;
+    while (activos) {
+      activos = false;
+      for (const cola of colas) {
+        if (cola.length > 0) {
+          resultado.push(cola.shift());
+          activos = true;
+        }
+      }
+    }
+    return resultado;
+  };
+
+  const enStock = lista.filter(p => (p.stockTotal || 0) > 0);
+  const porEncargo = lista.filter(p => (p.stockTotal || 0) <= 0);
+  return [...intercalar(enStock), ...intercalar(porEncargo)];
+}
+
 // ======================== FAVORITOS ========================
 
 function actualizarContadorFavoritos() {
@@ -409,7 +439,8 @@ function actualizarEstadoSync(tipo, texto) {
 function cargarCatalogoDesdeCache() {
   const cache = leerJSONStorage(STORAGE_KEYS.CATALOGO, null);
   if (cache && Array.isArray(cache.productos) && cache.productos.length > 0) {
-    productos = cache.productos.map(p => ({ ...p, marca: p.marca || detectarMarca(p) }));
+    const normalizados = cache.productos.map(p => ({ ...p, marca: p.marca || detectarMarca(p) }));
+    productos = surtirProductosPorCategoria(normalizados);
     aplicarFiltrosDesdeURL();
     generarBotonesCategoriasDinamicos();
     generarMenuYBarraMarcas();
@@ -531,7 +562,7 @@ window.manejarRespuestaGoogleSheets = function(data) {
         };
       });
 
-    productos = barajarProductos(nuevosProductos);
+    productos = surtirProductosPorCategoria(nuevosProductos);
 
     try {
       localStorage.setItem(STORAGE_KEYS.CATALOGO, JSON.stringify({
@@ -1069,14 +1100,23 @@ function irAPagina(num) {
   vibrar();
   paginaActual = num;
   renderProductos(obtenerProductosFiltrados());
-  document.getElementById('barraCatalogo')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 function renderPaginacion(totalItems, totalPaginas) {
   const nav = document.getElementById('paginacionCatalogo');
   if (!nav) return;
 
-  if (totalPaginas <= 1) {
+  if (totalItems <= 0) {
+    nav.innerHTML = '';
+    nav.classList.add('hidden');
+    return;
+  }
+
+  const mostrados = Math.min(totalItems, paginaActual * PRODUCTOS_POR_PAGINA);
+  const restantes = Math.max(0, totalItems - mostrados);
+  const pct = Math.min(100, Math.round((mostrados / totalItems) * 100));
+
+  if (restantes === 0 && totalItems <= PRODUCTOS_POR_PAGINA) {
     nav.innerHTML = '';
     nav.classList.add('hidden');
     return;
@@ -1084,48 +1124,31 @@ function renderPaginacion(totalItems, totalPaginas) {
 
   nav.classList.remove('hidden');
 
-  const inicio = (paginaActual - 1) * PRODUCTOS_POR_PAGINA + 1;
-  const fin = Math.min(totalItems, paginaActual * PRODUCTOS_POR_PAGINA);
-
-  // Construir botones de página inteligentes (con puntos suspensivos)
-  const paginas = [];
-  if (totalPaginas <= 7) {
-    for (let i = 1; i <= totalPaginas; i++) paginas.push(i);
-  } else {
-    paginas.push(1);
-    if (paginaActual > 3) paginas.push('...');
-    const desde = Math.max(2, paginaActual - 1);
-    const hasta = Math.min(totalPaginas - 1, paginaActual + 1);
-    for (let i = desde; i <= hasta; i++) paginas.push(i);
-    if (paginaActual < totalPaginas - 2) paginas.push('...');
-    paginas.push(totalPaginas);
-  }
-
-  const botonesPaginas = paginas.map(p => {
-    if (p === '...') {
-      return `<span class="px-2 text-[#9A948A] text-xs select-none">…</span>`;
-    }
-    const activo = p === paginaActual;
-    return `
-      <button type="button" data-page="${p}" ${activo ? 'aria-current="page"' : ''} class="min-w-[36px] h-9 px-2.5 rounded-full text-xs font-medium transition-all cursor-pointer border ${activo ? 'bg-[#141413] text-[#FAF8F5] border-[#141413]' : 'bg-white hover:border-[#141413] text-[#141413] border-[#E8E3DC]'}">
-        ${p}
+  const proximoLote = Math.min(PRODUCTOS_POR_PAGINA, restantes);
+  const accionesHTML = restantes > 0 ? `
+    <div class="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+      <button type="button" data-page="${paginaActual + 1}" class="bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] text-xs font-medium tracking-wide px-6 py-2.5 rounded-full transition-all cursor-pointer active:scale-95 flex items-center gap-2">
+        <span>Ver más productos</span>
+        <span class="text-[#E7E3DC]/75">(+${proximoLote})</span>
       </button>
-    `;
-  }).join('');
+      ${restantes > PRODUCTOS_POR_PAGINA ? `
+        <button type="button" data-page="${totalPaginas}" class="bg-white hover:border-[#141413] text-[#141413] border border-[#E8E3DC] text-xs font-medium px-4 py-2.5 rounded-full transition-all cursor-pointer">
+          Ver todos (${totalItems})
+        </button>
+      ` : ''}
+    </div>
+  ` : '';
 
   nav.innerHTML = `
-    <div class="flex flex-wrap items-center justify-center gap-1.5">
-      <button type="button" data-page="${paginaActual - 1}" ${paginaActual <= 1 ? 'disabled' : ''} class="h-9 px-3.5 rounded-full text-xs font-medium border border-[#E8E3DC] bg-white text-[#141413] hover:border-[#141413] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer flex items-center gap-1.5 transition-all">
-        <i class="fa-solid fa-chevron-left text-[10px]"></i> <span class="hidden sm:inline">Anterior</span>
-      </button>
-      ${botonesPaginas}
-      <button type="button" data-page="${paginaActual + 1}" ${paginaActual >= totalPaginas ? 'disabled' : ''} class="h-9 px-3.5 rounded-full text-xs font-medium border border-[#E8E3DC] bg-white text-[#141413] hover:border-[#141413] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer flex items-center gap-1.5 transition-all">
-        <span class="hidden sm:inline">Siguiente</span> <i class="fa-solid fa-chevron-right text-[10px]"></i>
-      </button>
+    <div class="flex flex-col items-center gap-2 w-full max-w-xs">
+      <p class="text-[11px] text-[#6B665E]">
+        Mostrando <strong class="text-[#141413]">${mostrados}</strong> de <strong class="text-[#141413]">${totalItems}</strong> productos
+      </p>
+      <div class="w-48 h-1 bg-[#E8E3DC] rounded-full overflow-hidden">
+        <div class="bg-[#141413] h-full transition-all duration-300" style="width: ${pct}%"></div>
+      </div>
     </div>
-    <p class="text-[11px] text-[#9A948A]">
-      Página <strong class="text-[#141413]">${paginaActual}</strong> de <strong class="text-[#141413]">${totalPaginas}</strong> · Mostrando ${inicio}–${fin} de ${totalItems} piezas
-    </p>
+    ${accionesHTML}
   `;
 }
 
@@ -1140,16 +1163,16 @@ function renderProductos(lista) {
   if (paginaActual > totalPaginas) paginaActual = totalPaginas;
   if (paginaActual < 1) paginaActual = 1;
 
-  const inicioIdx = (paginaActual - 1) * PRODUCTOS_POR_PAGINA;
-  const paginaItems = lista.slice(inicioIdx, inicioIdx + PRODUCTOS_POR_PAGINA);
+  const mostrados = Math.min(lista.length, paginaActual * PRODUCTOS_POR_PAGINA);
+  const paginaItems = lista.slice(0, mostrados);
 
   if (contador) {
     if (productos.length === 0) {
       contador.textContent = 'Cargando catálogo...';
     } else if (lista.length === 0) {
       contador.textContent = '0 artículos encontrados';
-    } else if (totalPaginas > 1) {
-      contador.textContent = `Mostrando ${inicioIdx + 1}–${inicioIdx + paginaItems.length} de ${lista.length} artículos`;
+    } else if (mostrados < lista.length) {
+      contador.textContent = `Mostrando ${mostrados} de ${lista.length} artículos`;
     } else if (lista.length === productos.length) {
       contador.textContent = `Mostrando ${lista.length} artículos disponibles`;
     } else {
@@ -2884,28 +2907,12 @@ const TEMAS_TEMPORADA = {
   }
 };
 
-function detectarTemaPorFecha(fecha = new Date()) {
+function detectarTemaPorFecha() {
+  // Desactivado por defecto para mantener una identidad limpia y uniforme todo el año.
+  // Se puede activar manualmente por URL si se desea (ej: ?tema=navidad).
   const params = new URLSearchParams(window.location.search);
   const override = (params.get('tema') || '').trim().toLowerCase();
-  if (override === 'normal') return null;
   if (override && TEMAS_TEMPORADA[override]) return override;
-
-  const mes = fecha.getMonth() + 1; // 1-12
-  const dia = fecha.getDate();      // 1-31
-
-  // Navidad y Reyes: 15 Nov – 6 Ene
-  if ((mes === 11 && dia >= 15) || mes === 12 || (mes === 1 && dia <= 6)) return 'navidad';
-  // San Valentín: 1 Feb – 15 Feb
-  if (mes === 2 && dia <= 15) return 'sanvalentin';
-  // Día de las Madres: 1 May – 15 May
-  if (mes === 5 && dia <= 15) return 'madres';
-  // Día del Padre: 1 Jun – 22 Jun
-  if (mes === 6 && dia <= 22) return 'padres';
-  // Regreso a Clases: 15 Ago – 25 Sep
-  if ((mes === 8 && dia >= 15) || (mes === 9 && dia <= 25)) return 'clases';
-  // Halloween: 24 Oct – 1 Nov
-  if ((mes === 10 && dia >= 24) || (mes === 11 && dia === 1)) return 'halloween';
-
   return null;
 }
 
