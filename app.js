@@ -2021,7 +2021,7 @@ function agregarAlCarrito(id, talla = "") {
 
   if (existe) {
     if (existe.modalidad === 'Inmediata' && existe.cantidad + 1 > limiteStock) {
-      alert(`Solo quedan ${limiteStock} unidades para entrega inmediata. Puedes cambiar su modalidad a "Por Encargo" dentro del carrito.`);
+      mostrarToast(`Solo quedan ${limiteStock} und. en stock inmediato. Puedes cambiarlo a "Por Encargo" en tu bolsa.`, 'Stock limitado', true);
       return;
     }
     existe.cantidad++;
@@ -2052,7 +2052,8 @@ function agregarEncargoExternoAlCarrito() {
   const nombre = document.getElementById('extNombreProd').value.trim();
   const detalle = document.getElementById('extTallaColor').value.trim();
   if (!nombre) {
-    alert("Escribe el nombre o descripción del artículo que deseas encargar.");
+    mostrarToast('Escribe el nombre o descripción del artículo que deseas encargar.', 'Dato requerido', true);
+    document.getElementById('extNombreProd')?.focus();
     return;
   }
   const idExt = `EXT-${Date.now().toString().slice(-4)}`;
@@ -2092,7 +2093,7 @@ function cambiarCantidad(clave, delta) {
     const limiteStock = prod ? (item.tallaSeleccionada ? (prod.mapaTallas[item.tallaSeleccionada] || 0) : prod.stockTotal) : 99;
 
     if (delta > 0 && item.modalidad === 'Inmediata' && item.cantidad + 1 > limiteStock) {
-      alert(`Límite disponible en entrega inmediata: ${limiteStock} und.`);
+      mostrarToast(`Límite disponible en entrega inmediata: ${limiteStock} und.`, 'Stock máximo', true);
       return;
     }
 
@@ -2392,7 +2393,7 @@ function enviarFormularioSheets(formData) {
 
 function enviarPedidoWhatsApp() {
   if (!carrito.length) {
-    alert("Tu carrito está vacío.");
+    mostrarToast('Agrega al menos un producto antes de confirmar tu pedido.', 'Tu bolsa está vacía', true);
     return;
   }
   const cliente = document.getElementById('nombreCliente').value.trim();
@@ -2405,7 +2406,8 @@ function enviarPedidoWhatsApp() {
   const planEncargo = document.getElementById('planPagoEncargo')?.value || '2 Partes (50% Abono / 50% Entrega)';
 
   if (!cliente || !telefono) {
-    alert("Por favor completa tu Nombre y WhatsApp.");
+    mostrarToast('Completa tu Nombre y número de WhatsApp para enviar el pedido.', 'Datos requeridos', true);
+    (!cliente ? document.getElementById('nombreCliente') : document.getElementById('telefonoCliente'))?.focus();
     return;
   }
 
@@ -3047,7 +3049,8 @@ async function registrarSuscriptorVIP() {
   const interes = document.getElementById('vipInteres').value;
 
   if (!nombre || !telefono) {
-    alert("Completa tu nombre y número de WhatsApp.");
+    mostrarToast('Completa tu nombre y número de WhatsApp para unirte al Club VIP.', 'Datos requeridos', true);
+    (!nombre ? document.getElementById('vipNombre') : document.getElementById('vipTelefono'))?.focus();
     return;
   }
 
