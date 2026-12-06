@@ -41,7 +41,8 @@ const STORAGE_KEYS = {
   FAVORITOS: 'maviko_favoritos_v1',
   OFERTAS_VISTAS: 'maviko_ofertas_vistas',
   CUPONES_VERIFICADOS: 'maviko_cupones_verificados',
-  CLIENTE: 'maviko_cliente_v1'
+  CLIENTE: 'maviko_cliente_v1',
+  HISTORIAL_LOCAL: 'maviko_pedidos_local_v1'
 };
 
 const DATOS_PAGO_MOVIL = {
@@ -2410,7 +2411,9 @@ function enviarPedidoWhatsApp() {
   clearTimeout(timerAbandonoLead);
   ultimoLeadEnviadoFirma = "";
   guardarDatosCliente();
+  actualizarUIHeaderCuenta();
 
+  const codigoPedido = generarCodigoPedido();
   const subtotalUSD = carrito.reduce((acc, i) => acc + (i.precioUSD * i.cantidad), 0);
   const descuentoUSD = (cuponAplicado && subtotalUSD >= cuponAplicado.minCompraUSD) ? cuponAplicado.descuentoUSD : 0;
   const totalUSD = Math.max(0, subtotalUSD - descuentoUSD) + (subtotalUSD > 0 ? costoEnvioAdicional : 0);
@@ -2434,6 +2437,7 @@ function enviarPedidoWhatsApp() {
 
     enviarFormularioSheets({
       tipo: "venta_confirmada",
+      codigo_pedido: codigoPedido,
       cliente,
       telefono,
       metodo_pago: metodo,
@@ -2461,6 +2465,7 @@ function enviarPedidoWhatsApp() {
 
     enviarFormularioSheets({
       tipo: "encargo_pedido",
+      codigo_pedido: codigoPedido,
       cliente,
       telefono,
       producto: prodsEnc,
@@ -2476,7 +2481,27 @@ function enviarPedidoWhatsApp() {
     });
   }
 
+  // Guardar recibo instantáneo en el historial local del cliente (visible de inmediato en "Mi Cuenta")
+  const resumenTodos = carrito
+    .map(i => `${i.nombre}${i.tallaSeleccionada ? ' (' + i.tallaSeleccionada + ')' : ''} [x${i.cantidad}]`)
+    .join(' · ');
+  const hoyFmt = new Date().toLocaleDateString('es-VE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  guardarPedidoLocal(telefono, {
+    codigo: codigoPedido,
+    fecha: hoyFmt,
+    productos: resumenTodos,
+    totalUSD: totalUSD.toFixed(2),
+    agencia,
+    metodoPago: metodo,
+    estado: itemsEncargo.length > 0 && itemsInmediatos.length === 0 ? 'Encargo Recibido' : 'Pedido Recibido',
+    guia: 'Pendiente',
+    puntos: Math.floor(totalUSD),
+    esLocal: true,
+    ts: Date.now()
+  });
+
   let mensaje = `*¡Hola Maviko! Quiero confirmar este pedido:*\n\n`;
+  mensaje += `🔖 *Código:* ${codigoPedido}\n`;
   mensaje += `👤 *Cliente:* ${cliente}\n`;
   mensaje += `📱 *Teléfono:* ${telefono}\n`;
   mensaje += `🚚 *Entrega:* ${agencia}\n`;
@@ -2516,7 +2541,7 @@ function enviarPedidoWhatsApp() {
   window.open(`https://wa.me/${NUMERO_WHATSAPP}?text=${encodeURIComponent(mensaje)}`, '_blank');
 }
 
-// ======================== PUNTOS, CUPONES VERIFICADOS Y CLUB VIP ========================
+// ======================== MI CUENTA, SEGUIMIENTO DE PEDIDOS, PUNTOS Y CLUB VIP ========================
 
 function normalizarTelefonoConsulta(tel) {
   const soloDigitos = String(tel || '').replace(/\D/g, '');
@@ -2524,16 +2549,262 @@ function normalizarTelefonoConsulta(tel) {
   return sinPais.replace(/^0+/, '') || soloDigitos;
 }
 
-async function consultarPedidosCliente() {
-  const tel = document.getElementById('inputTelefonoConsulta').value.trim();
-  const resBox = document.getElementById('resultadoPedidosCliente');
-  if (!tel) {
-    resBox.innerHTML = `<p class="text-amber-400">Por favor ingresa tu número de WhatsApp.</p>`;
+function generarCodigoPedido() {
+  const ahora = new Date();
+  const mm = String(ahora.getMonth() + 1).padStart(2, '0');
+  const dd = String(ahora.getDate()).padStart(2, '0');
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let suf = '';
+  for (let i = 0; i < 4; i++) suf += chars[Math.floor(Math.random() * chars.length)];
+  return `MVK-${mm}${dd}-${suf}`;
+}
+
+function leerPedidosLocales(tel) {
+  const clave = normalizarTelefonoConsulta(tel);
+  if (!clave) return [];
+  const mapa = leerJSONStorage(STORAGE_KEYS.HISTORIAL_LOCAL, {});
+  return Array.isArray(mapa[clave]) ? mapa[clave] : [];
+}
+
+function guardarPedidoLocal(tel, pedidoObj) {
+  try {
+    const clave = normalizarTelefonoConsulta(tel);
+    if (!clave) return;
+    const mapa = leerJSONStorage(STORAGE_KEYS.HISTORIAL_LOCAL, {});
+    const lista = Array.isArray(mapa[clave]) ? mapa[clave] : [];
+    lista.unshift(pedidoObj);
+    mapa[clave] = lista.slice(0, 25);
+    localStorage.setItem(STORAGE_KEYS.HISTORIAL_LOCAL, JSON.stringify(mapa));
+  } catch (e) {}
+}
+
+function actualizarUIHeaderCuenta() {
+  const label = document.getElementById('labelMiCuentaTop');
+  if (!label) return;
+  const datos = leerJSONStorage(STORAGE_KEYS.CLIENTE, null);
+  const primerNombre = (datos?.nombre || '').trim().split(/\s+/)[0];
+  if (datos?.telefono && primerNombre) {
+    label.innerHTML = `<span class="hidden sm:inline">Hola, ${escapeHTML(primerNombre)}</span><span class="sm:hidden">Mi Cuenta</span>`;
+  } else if (datos?.telefono) {
+    label.innerHTML = `<span class="hidden sm:inline">Mi Cuenta · Pedidos</span><span class="sm:hidden">Mi Cuenta</span>`;
+  } else {
+    label.innerHTML = `<span class="hidden sm:inline">Mi Cuenta · Pedidos</span><span class="sm:hidden">Mi Cuenta</span>`;
+  }
+}
+
+function sincronizarVistaPerfilCuenta() {
+  const datos = leerJSONStorage(STORAGE_KEYS.CLIENTE, {}) || {};
+  const setVal = (id, val) => {
+    const el = document.getElementById(id);
+    if (el && val !== undefined) el.value = val || '';
+  };
+  setVal('perfilNombre', datos.nombre);
+  setVal('perfilTelefono', datos.telefono);
+  setVal('perfilDireccion', datos.direccion);
+  if (datos.agencia) setVal('perfilAgencia', datos.agencia);
+  if (datos.metodoPago) setVal('perfilMetodoPago', datos.metodoPago);
+
+  const nombreEl = document.getElementById('nombreCuentaActiva');
+  const telEl = document.getElementById('telefonoCuentaActiva');
+  const avatarEl = document.getElementById('avatarCuentaInicial');
+  const nombreMostrado = (datos.nombre || '').trim() || 'Cliente Maviko';
+  if (nombreEl) nombreEl.textContent = nombreMostrado;
+  if (telEl) telEl.textContent = datos.telefono || '';
+  if (avatarEl) avatarEl.textContent = nombreMostrado.charAt(0).toUpperCase() || 'M';
+}
+
+function guardarPerfilCuenta() {
+  vibrar();
+  const nombre = (document.getElementById('perfilNombre')?.value || '').trim();
+  const telefono = (document.getElementById('perfilTelefono')?.value || '').trim();
+  const agencia = document.getElementById('perfilAgencia')?.value || 'MRW (Cobro en Destino)';
+  const metodoPago = document.getElementById('perfilMetodoPago')?.value || 'Pago Móvil';
+  const direccion = (document.getElementById('perfilDireccion')?.value || '').trim();
+
+  if (!telefono) {
+    mostrarToast('Ingresa tu número de WhatsApp para guardar tu perfil.', 'WhatsApp requerido', true);
     return;
   }
 
+  try {
+    localStorage.setItem(STORAGE_KEYS.CLIENTE, JSON.stringify({ nombre, telefono, agencia, metodoPago, direccion }));
+  } catch (e) {}
+
+  cargarDatosClienteGuardados();
+  actualizarUIHeaderCuenta();
+  sincronizarVistaPerfilCuenta();
+  const inputCons = document.getElementById('inputTelefonoConsulta');
+  if (inputCons) inputCons.value = telefono;
+  mostrarToast('Tus datos quedaron guardados para agilizar tus próximas compras.', 'Perfil actualizado', true);
+  consultarPedidosCliente(true);
+}
+
+function cerrarSesionCuenta() {
+  vibrar();
+  const datos = leerJSONStorage(STORAGE_KEYS.CLIENTE, {}) || {};
+  try {
+    localStorage.setItem(STORAGE_KEYS.CLIENTE, JSON.stringify({ ...datos, telefono: '' }));
+  } catch (e) {}
+  const inputCons = document.getElementById('inputTelefonoConsulta');
+  if (inputCons) inputCons.value = '';
+  document.getElementById('cuentaEstadoPanel')?.classList.add('hidden');
+  document.getElementById('cuentaEstadoAcceso')?.classList.remove('hidden');
+  actualizarUIHeaderCuenta();
+}
+
+function cambiarTabCuenta(tab) {
+  const tabs = [
+    { key: 'pedidos', btn: 'tabCuentaPedidos', panel: 'panelCuentaPedidos' },
+    { key: 'club', btn: 'tabCuentaClub', panel: 'panelCuentaClub' },
+    { key: 'perfil', btn: 'tabCuentaPerfil', panel: 'panelCuentaPerfil' }
+  ];
+  tabs.forEach(t => {
+    const btn = document.getElementById(t.btn);
+    const panel = document.getElementById(t.panel);
+    const activo = t.key === tab;
+    if (panel) panel.classList.toggle('hidden', !activo);
+    if (btn) {
+      btn.className = activo
+        ? 'bg-[#141413] text-[#FAF8F5] py-1.5 rounded-full cursor-pointer transition-colors'
+        : 'text-[#6B665E] hover:text-[#141413] py-1.5 rounded-full cursor-pointer transition-colors';
+    }
+  });
+}
+
+function obtenerPasoEstado(estadoRaw) {
+  const s = String(estadoRaw || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  if (s.includes('cancel') || s.includes('anulad')) return -1;
+  if (s.includes('entreg') || s.includes('complet') || s.includes('finaliz')) return 4;
+  if (s.includes('envi') || s.includes('despach') || s.includes('camin') || s.includes('transit') || s.includes('guia')) return 3;
+  if (s.includes('confirm') || s.includes('pagad') || s.includes('verific') || s.includes('prepar') || s.includes('proces') || s.includes('abon')) return 2;
+  return 1;
+}
+
+function obtenerUrlRastreo(guia, agenciaRaw) {
+  const g = String(guia || '').trim();
+  if (!g || /pendiente|n\/a|sin\s*guia|-/i.test(g)) return null;
+  const ag = String(agenciaRaw || '').toLowerCase();
+  if (ag.includes('zoom')) return { label: 'Rastrear Zoom', url: 'https://zoom.red/tracking-de-envios-personas/' };
+  if (ag.includes('tealca')) return { label: 'Rastrear Tealca', url: 'https://www.tealca.com/rastreo/' };
+  return { label: 'Rastrear MRW', url: 'https://mrwve.com/tracking' };
+}
+
+function copiarTextoSimple(texto, btn) {
+  vibrar();
+  navigator.clipboard?.writeText(texto).then(() => {
+    if (btn) {
+      const orig = btn.innerHTML;
+      btn.innerHTML = `<i class="fa-solid fa-check text-[#B8532A]"></i> <span>Copiado</span>`;
+      setTimeout(() => { btn.innerHTML = orig; }, 2000);
+    }
+    mostrarToast(`Copiado: ${texto}`, 'Copiado al portapapeles', true);
+  });
+}
+
+function renderTarjetaPedido(p) {
+  const paso = obtenerPasoEstado(p.estado);
+  const pasos = ['Recibido', 'Confirmado', 'En Camino', 'Entregado'];
+  const guiaLimpia = String(p.guia || '').trim();
+  const tieneGuia = guiaLimpia && !/^pendiente$/i.test(guiaLimpia) && guiaLimpia !== '-';
+  const rastreo = tieneGuia ? obtenerUrlRastreo(guiaLimpia, p.agencia || p.productos) : null;
+  const codigoVisible = p.codigo ? `<span class="font-mono text-[10px] font-semibold bg-[#F2EFE9] text-[#141413] px-2 py-0.5 rounded-full border border-[#E8E3DC]">${escapeHTML(p.codigo)}</span>` : '';
+  const msgWa = `¡Hola Maviko! Consulto el estado de mi pedido${p.codigo ? ' ' + p.codigo : ''} (${p.fecha || 'reciente'}): ${p.productos || ''}`;
+
+  const timelineHTML = paso === -1
+    ? `<div class="bg-[#FAF8F5] border border-[#E8E3DC] rounded-xl px-3 py-2 text-[11px] text-[#6B665E]">Estado: <strong class="text-[#B8532A]">Cancelado</strong></div>`
+    : `
+      <div class="pt-1 space-y-1.5">
+        <div class="grid grid-cols-4 gap-1">
+          ${pasos.map((lbl, idx) => {
+            const num = idx + 1;
+            const completado = num <= paso;
+            return `
+              <div class="space-y-1">
+                <div class="h-1.5 rounded-full ${completado ? (num === paso ? 'bg-[#B8532A]' : 'bg-[#141413]') : 'bg-[#E8E3DC]'}"></div>
+                <p class="text-[9px] text-center ${completado ? 'text-[#141413] font-semibold' : 'text-[#6B665E]'}">${lbl}</p>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `;
+
+  return `
+    <div class="bg-white p-4 rounded-2xl border border-[#E8E3DC] space-y-3">
+      <div class="flex items-start justify-between gap-2">
+        <div class="space-y-1 min-w-0">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            ${codigoVisible}
+            <span class="text-[11px] text-[#6B665E]">${escapeHTML(p.fecha || 'Reciente')}</span>
+          </div>
+          <p class="text-xs font-medium text-[#141413] leading-snug">${escapeHTML(p.productos || 'Pedido Maviko')}</p>
+        </div>
+        <div class="text-right shrink-0">
+          ${p.totalUSD ? `<p class="text-xs font-semibold text-[#141413]">$${escapeHTML(p.totalUSD)}</p>` : ''}
+          ${Number(p.puntos) > 0 ? `<p class="text-[10px] font-semibold text-[#B8532A]">+${escapeHTML(p.puntos)} pts</p>` : ''}
+        </div>
+      </div>
+
+      ${timelineHTML}
+
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E8E3DC] text-[11px]">
+        <div class="flex items-center gap-1.5 min-w-0">
+          <span class="text-[#6B665E]">Guía:</span>
+          <strong class="font-mono text-[#141413] truncate">${escapeHTML(tieneGuia ? guiaLimpia : 'Por asignar')}</strong>
+          ${tieneGuia ? `<button type="button" onclick="copiarTextoSimple('${escapeHTML(guiaLimpia)}', this)" class="bg-[#FAF8F5] hover:border-[#141413] text-[#141413] border border-[#E8E3DC] px-2 py-0.5 rounded-full text-[10px] font-medium cursor-pointer flex items-center gap-1"><i class="fa-regular fa-copy text-[9px] text-[#B8532A]"></i> <span>Copiar</span></button>` : ''}
+        </div>
+        <div class="flex items-center gap-1.5">
+          ${rastreo ? `<a href="${rastreo.url}" target="_blank" rel="noopener noreferrer" class="bg-[#FAF8F5] hover:border-[#141413] text-[#141413] border border-[#E8E3DC] px-2.5 py-1 rounded-full text-[10px] font-medium transition-colors">${rastreo.label}</a>` : ''}
+          <a href="https://wa.me/${NUMERO_WHATSAPP}?text=${encodeURIComponent(msgWa)}" target="_blank" rel="noopener noreferrer" class="bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] px-2.5 py-1 rounded-full text-[10px] font-medium flex items-center gap-1 transition-colors">
+            <i class="fa-brands fa-whatsapp text-xs"></i> Ayuda
+          </a>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+async function consultarPedidosCliente(silencioso = false) {
+  const inputEl = document.getElementById('inputTelefonoConsulta');
+  const datosGuardados = leerJSONStorage(STORAGE_KEYS.CLIENTE, {}) || {};
+  const tel = (inputEl?.value || datosGuardados.telefono || '').trim();
+  const errEl = document.getElementById('errorAccesoCuenta');
+  const clubBox = document.getElementById('resultadoPedidosCliente');
+  const pedidosBox = document.getElementById('resultadoPedidosLista');
+
+  if (!tel || tel.replace(/\D/g, '').length < 7) {
+    if (errEl) {
+      errEl.textContent = 'Por favor ingresa un número de WhatsApp válido (Ej: 04121234567).';
+      errEl.classList.remove('hidden');
+    }
+    return;
+  }
+
+  if (errEl) errEl.classList.add('hidden');
+
+  // Guardar sesión de teléfono automáticamente para acceso sin contraseña
+  try {
+    if (datosGuardados.telefono !== tel) {
+      localStorage.setItem(STORAGE_KEYS.CLIENTE, JSON.stringify({ ...datosGuardados, telefono: tel }));
+      const telCheckout = document.getElementById('telefonoCliente');
+      if (telCheckout && !telCheckout.value) telCheckout.value = tel;
+    }
+  } catch (e) {}
+
+  actualizarUIHeaderCuenta();
+  sincronizarVistaPerfilCuenta();
+  document.getElementById('cuentaEstadoAcceso')?.classList.add('hidden');
+  document.getElementById('cuentaEstadoPanel')?.classList.remove('hidden');
+
+  const locales = leerPedidosLocales(tel);
+  if (pedidosBox && !silencioso) {
+    pedidosBox.innerHTML = `<div class="bg-white border border-[#E8E3DC] rounded-2xl p-4 text-center text-[#6B665E]"><i class="fa-solid fa-spinner fa-spin text-[#B8532A] mr-1.5"></i> Sincronizando tus pedidos...</div>`;
+  }
+  if (clubBox && !silencioso) {
+    clubBox.innerHTML = `<div class="bg-white border border-[#E8E3DC] rounded-2xl p-4 text-center text-[#6B665E]"><i class="fa-solid fa-spinner fa-spin text-[#B8532A] mr-1.5"></i> Consultando tus puntos...</div>`;
+  }
+
   const telConsulta = normalizarTelefonoConsulta(tel);
-  resBox.innerHTML = `<p class="text-[#6B665E]"><i class="fa-solid fa-spinner fa-spin text-[#B8532A]"></i> Consultando puntos y beneficios...</p>`;
   try {
     const resp = await fetch(`${WEBHOOK_APPSCRIPT_URL}?telefono=${encodeURIComponent(telConsulta)}`);
     const data = await resp.json();
@@ -2552,17 +2823,17 @@ async function consultarPedidosCliente() {
     const pct = Math.min(100, Math.round((puntos / meta) * 100));
     const faltan = Math.max(0, meta - puntos);
 
-    let html = `
-      <div class="bg-white p-4 rounded-2xl border border-[#E8E3DC] space-y-2">
+    let htmlClub = `
+      <div class="bg-white p-4 rounded-2xl border border-[#E8E3DC] space-y-2.5">
         <div class="flex justify-between items-center">
           <span class="text-[#6B665E] font-medium">Saldo Maviko Club:</span>
           <span class="text-lg font-semibold text-[#B8532A]">${puntos} Puntos</span>
         </div>
         <div class="w-full bg-[#F2EFE9] h-2 rounded-full overflow-hidden">
-          <div class="bg-[#B8532A] h-full" style="width: ${pct}%"></div>
+          <div class="bg-[#B8532A] h-full transition-all duration-300" style="width: ${pct}%"></div>
         </div>
         <p class="text-[11px] text-[#6B665E]">
-          ${faltan > 0 ? `Te faltan <strong class="text-[#141413]">${faltan} pts</strong> para desbloquear: <span class="text-[#B8532A] font-medium">${premioTexto}</span>` : `<strong class="text-[#141413]">Ya desbloqueaste el nivel máximo.</strong>`}
+          ${faltan > 0 ? `Te faltan <strong class="text-[#141413]">${faltan} pts</strong> para desbloquear: <span class="text-[#B8532A] font-medium">${premioTexto}</span>` : `<strong class="text-[#141413]">Ya desbloqueaste el nivel máximo de beneficios.</strong>`}
         </p>
       </div>
     `;
@@ -2570,13 +2841,13 @@ async function consultarPedidosCliente() {
     const verificados = [];
     const cupones = Array.isArray(data.cupones) ? data.cupones : [];
     if (cupones.length > 0) {
-      html += `<div class="space-y-1.5"><p class="font-semibold text-[#141413]">Tus Cupones Activos:</p>`;
+      htmlClub += `<div class="space-y-1.5"><p class="font-semibold text-[#141413]">Tus Cupones Activos:</p>`;
       cupones.forEach(c => {
         const codigo = String(c.codigo || '').trim().toUpperCase();
         const desc = parseFloat(c.descuentoUSD || 0);
         const min = parseFloat(c.minCompraUSD || 0);
         verificados.push({ codigo, descuentoUSD: desc, minCompraUSD: min });
-        html += `
+        htmlClub += `
           <div class="bg-white border border-[#E8E3DC] p-3 rounded-xl flex justify-between items-center">
             <div>
               <p class="font-mono font-semibold text-[#141413] text-xs">${escapeHTML(codigo)}</p>
@@ -2588,14 +2859,14 @@ async function consultarPedidosCliente() {
           </div>
         `;
       });
-      html += `</div>`;
+      htmlClub += `</div>`;
     } else if (puntos >= 50) {
       const descElegible = puntos >= 200 ? 20 : (puntos >= 100 ? 8 : 3);
       const minElegible = puntos >= 200 ? 80 : (puntos >= 100 ? 50 : 25);
       const telDigitos = tel.replace(/\D/g, '');
       const codAuto = `MAVIKO${descElegible}-${telDigitos.slice(-4)}`;
       verificados.push({ codigo: codAuto, descuentoUSD: descElegible, minCompraUSD: minElegible });
-      html += `
+      htmlClub += `
         <div class="bg-white border border-[#E8E3DC] p-3 rounded-xl flex justify-between items-center">
           <div>
             <p class="font-mono font-semibold text-[#141413] text-xs">${escapeHTML(codAuto)}</p>
@@ -2606,34 +2877,56 @@ async function consultarPedidosCliente() {
           </button>
         </div>
       `;
+    } else {
+      htmlClub += `
+        <div class="bg-[#F2EFE9] border border-[#E8E3DC] p-3.5 rounded-2xl text-[11px] text-[#6B665E] space-y-1">
+          <p class="font-semibold text-[#141413]">¿Cómo acumular puntos?</p>
+          <p>Ganas <strong>1 punto por cada $1 USD</strong> en compras confirmadas. Al llegar a 50, 100 o 200 puntos desbloqueas cupones de $3, $8 y $20 USD.</p>
+        </div>
+      `;
     }
 
     if (verificados.length > 0) {
       guardarCuponesVerificados(verificados);
     }
+    if (clubBox) clubBox.innerHTML = htmlClub;
 
-    if (data.pedidos && data.pedidos.length > 0) {
-      html += `<p class="font-semibold text-[#141413] pt-1">Historial de Pedidos:</p>`;
-      html += data.pedidos.map(p => `
-        <div class="bg-white p-3 rounded-xl border border-[#E8E3DC] space-y-1">
-          <div class="flex justify-between font-semibold text-[#141413]">
-            <span>${escapeHTML(p.fecha)}</span>
-            <span class="text-[#B8532A]">+${escapeHTML(p.puntos || 0)} pts</span>
+    // Combinar pedidos confirmados en la nube + recibos locales recién creados (sin duplicar)
+    const nube = Array.isArray(data.pedidos) ? data.pedidos : [];
+    const textosNube = nube.map(n => `${n.fecha || ''} ${n.productos || ''}`.toLowerCase());
+    const localesPendientes = locales.filter(loc => {
+      const claveProd = String(loc.productos || '').slice(0, 18).toLowerCase();
+      return !textosNube.some(tn => claveProd && tn.includes(claveProd));
+    });
+    const todosLosPedidos = [...localesPendientes, ...nube];
+
+    if (pedidosBox) {
+      if (todosLosPedidos.length > 0) {
+        pedidosBox.innerHTML = todosLosPedidos.map(renderTarjetaPedido).join('');
+      } else {
+        pedidosBox.innerHTML = `
+          <div class="bg-white border border-[#E8E3DC] rounded-2xl p-6 text-center space-y-2.5">
+            <div class="w-11 h-11 mx-auto rounded-full bg-[#F2EFE9] text-[#B8532A] flex items-center justify-center">
+              <i class="fa-solid fa-box-open text-base"></i>
+            </div>
+            <p class="font-semibold text-[#141413]">Aún no tienes pedidos registrados</p>
+            <p class="text-[11px] text-[#6B665E]">Cuando confirmes tu primera compra, aquí verás tu código de pedido, estado paso a paso y guía de envío.</p>
+            <button type="button" onclick="toggleModalPedidos(false)" class="bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] text-xs font-medium px-5 py-2 rounded-full cursor-pointer">
+              Explorar colección
+            </button>
           </div>
-          <p class="text-[#6B665E]">${escapeHTML(p.productos)}</p>
-          <div class="flex justify-between text-[11px] pt-1">
-            <span class="text-[#6B665E]">Estado: <strong class="text-[#141413]">${escapeHTML(p.estado)}</strong></span>
-            <span class="text-[#141413] font-medium">Guía: ${escapeHTML(p.guia || 'Pendiente')}</span>
-          </div>
-        </div>
-      `).join('');
-    } else {
-      html += `<p class="text-[#6B665E] text-[11px]">Aún no hay compras registradas con este número. Suscríbete al Club VIP para sumar 10 puntos hoy.</p>`;
+        `;
+      }
     }
-
-    resBox.innerHTML = html;
   } catch (e) {
-    resBox.innerHTML = `<p class="text-[#B8532A]">Error al consultar el historial. Intenta nuevamente.</p>`;
+    if (pedidosBox) {
+      pedidosBox.innerHTML = locales.length > 0
+        ? `<p class="text-[11px] text-[#B8532A] px-1">Mostrando tus pedidos guardados en este dispositivo (sin conexión al servidor):</p>${locales.map(renderTarjetaPedido).join('')}`
+        : `<p class="text-[#B8532A] bg-white p-4 rounded-2xl border border-[#E8E3DC]">Error al consultar el historial. Intenta nuevamente.</p>`;
+    }
+    if (clubBox) {
+      clubBox.innerHTML = `<p class="text-[#B8532A] bg-white p-4 rounded-2xl border border-[#E8E3DC]">No pudimos sincronizar tus puntos ahora. Intenta de nuevo.</p>`;
+    }
   }
 }
 
@@ -2661,7 +2954,7 @@ async function validarYAplicarCupon() {
   const encontradoLocal = verificados.find(c => c.codigo === code);
   if (encontradoLocal) {
     cuponAplicado = encontradoLocal;
-    msgEl.className = "text-[11px] font-semibold text-emerald-400";
+    msgEl.className = "text-[11px] font-semibold text-[#141413]";
     msgEl.innerText = `✓ Cupón ${code} verificado (-$${encontradoLocal.descuentoUSD} USD en compras desde $${encontradoLocal.minCompraUSD}).`;
     msgEl.classList.remove('hidden');
     actualizarCarritoUI();
@@ -2672,8 +2965,8 @@ async function validarYAplicarCupon() {
   const tel = (document.getElementById('telefonoCliente')?.value || document.getElementById('inputTelefonoConsulta')?.value || '').trim();
   if (!tel) {
     cuponAplicado = null;
-    msgEl.className = "text-[11px] font-semibold text-amber-400";
-    msgEl.innerText = "Ingresa primero tu número de WhatsApp arriba (o consulta en 'Mis Puntos') para validar tu cupón.";
+    msgEl.className = "text-[11px] font-semibold text-[#B8532A]";
+    msgEl.innerText = "Ingresa primero tu número de WhatsApp arriba (o consulta en 'Mi Cuenta') para validar tu cupón.";
     msgEl.classList.remove('hidden');
     actualizarCarritoUI();
     return;
@@ -2723,12 +3016,12 @@ async function validarYAplicarCupon() {
     }
 
     cuponAplicado = null;
-    msgEl.className = "text-[11px] font-semibold text-rose-400";
-    msgEl.innerText = "Cupón inválido o no disponible para este número. Revisa tus premios en 'Mis Puntos y Cupones'.";
+    msgEl.className = "text-[11px] font-semibold text-[#B8532A]";
+    msgEl.innerText = "Cupón inválido o no disponible para este número. Revisa tus premios en 'Mi Cuenta'.";
     actualizarCarritoUI();
   } catch (e) {
     cuponAplicado = null;
-    msgEl.className = "text-[11px] font-semibold text-rose-400";
+    msgEl.className = "text-[11px] font-semibold text-[#B8532A]";
     msgEl.innerText = "No se pudo verificar el cupón en este momento. Intenta de nuevo.";
     actualizarCarritoUI();
   } finally {
@@ -2751,6 +3044,14 @@ async function registrarSuscriptorVIP() {
 
   trackEvent('sign_up', { method: 'Club VIP' });
 
+  // Guardar perfil inmediatamente en el dispositivo para habilitar "Mi Cuenta" sin contraseña
+  const previo = leerJSONStorage(STORAGE_KEYS.CLIENTE, {}) || {};
+  try {
+    localStorage.setItem(STORAGE_KEYS.CLIENTE, JSON.stringify({ ...previo, nombre, telefono }));
+  } catch (e) {}
+  cargarDatosClienteGuardados();
+  actualizarUIHeaderCuenta();
+
   fetch(WEBHOOK_APPSCRIPT_URL, {
     method: 'POST',
     mode: 'no-cors',
@@ -2760,7 +3061,7 @@ async function registrarSuscriptorVIP() {
   }).catch(() => {});
 
   toggleClubVIP(false);
-  mostrarToast("¡Sumaste +10 Puntos de bienvenida en Maviko Club!", "¡Bienvenido al Club VIP!", true);
+  mostrarToast("Tu perfil quedó activo y sumaste +10 Puntos en Maviko Club.", "¡Bienvenido a MAVIKO!", true);
 }
 
 function enviarLeadAbandonadoSiAplica() {
@@ -2811,7 +3112,7 @@ function copiarDatosPagoMovil(btn) {
   const texto = `Banco: ${DATOS_PAGO_MOVIL.banco}\nCédula: ${DATOS_PAGO_MOVIL.cedula}\nTeléfono: ${DATOS_PAGO_MOVIL.telefono}`;
   navigator.clipboard?.writeText(texto).then(() => {
     const textoOriginal = btn.innerHTML;
-    btn.innerHTML = `<i class="fa-solid fa-check text-emerald-400"></i> <span class="text-emerald-400">¡Copiado!</span>`;
+    btn.innerHTML = `<i class="fa-solid fa-check text-[#B8532A]"></i> <span class="text-[#B8532A]">¡Copiado!</span>`;
     mostrarToast("Datos de Pago Móvil copiados al portapapeles", "¡Copiado con éxito!", true);
     setTimeout(() => { btn.innerHTML = textoOriginal; }, 2200);
   });
@@ -2821,8 +3122,23 @@ function toggleQRModal(abrir) {
   document.getElementById('modalQR')?.classList.toggle('hidden', !abrir);
 }
 
-function toggleModalPedidos(abrir) {
-  document.getElementById('modalPedidos')?.classList.toggle('hidden', !abrir);
+function toggleModalPedidos(abrir, tabInicial = 'pedidos') {
+  const modal = document.getElementById('modalPedidos');
+  if (!modal) return;
+  modal.classList.toggle('hidden', !abrir);
+  if (abrir) {
+    const datos = leerJSONStorage(STORAGE_KEYS.CLIENTE, {}) || {};
+    const tel = (datos.telefono || '').trim();
+    if (tel && tel.replace(/\D/g, '').length >= 7) {
+      const inputCons = document.getElementById('inputTelefonoConsulta');
+      if (inputCons) inputCons.value = tel;
+      cambiarTabCuenta(tabInicial);
+      consultarPedidosCliente(false);
+    } else {
+      document.getElementById('cuentaEstadoPanel')?.classList.add('hidden');
+      document.getElementById('cuentaEstadoAcceso')?.classList.remove('hidden');
+    }
+  }
 }
 
 function toggleClubVIP(abrir) {
@@ -3011,6 +3327,7 @@ document.addEventListener('DOMContentLoaded', () => {
   actualizarContadorFavoritos();
   mostrarDatosPago();
   cargarDatosClienteGuardados();
+  actualizarUIHeaderCuenta();
   actualizarCarritoUI();
   iniciarContadorBCV();
 
