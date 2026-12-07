@@ -2,6 +2,8 @@
 apps-script/
 tests/
 kit-redes/
+tailwind.config.js
+tailwind.input.css
 .env.example
 .env
 .env.*

@@ -4,7 +4,8 @@
   "private": true,
   "description": "MAVIKO Tienda Oficial — Storefront + Vercel Serverless Security Layer + Google Apps Script Backend",
   "scripts": {
-    "test": "node --test tests/*.test.js"
+    "test": "node --test tests/*.test.js",
+    "build:css": "npx tailwindcss@3.4.17 -i ./tailwind.input.css -o ./tailwind.min.css --minify"
   },
   "engines": {
     "node": ">=20.0.0"

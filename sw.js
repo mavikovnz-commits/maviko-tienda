@@ -1,7 +1,8 @@
-const CACHE_NAME = 'maviko-cache-v30';
+const CACHE_NAME = 'maviko-cache-v31';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
+  './tailwind.min.css',
   './styles.css',
   './app.js',
   './manifest.json',
