@@ -1,7 +1,8 @@
-const CACHE_NAME = 'maviko-cache-v29';
+const CACHE_NAME = 'maviko-cache-v31';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
+  './tailwind.min.css',
   './styles.css',
   './app.js',
   './manifest.json',
@@ -9,8 +10,7 @@ const ASSETS_TO_CACHE = [
   './icon-192.png',
   './icon-512.png',
   './icon-maskable-512.png',
-  './apple-touch-icon.png',
-  './logo.jpg'
+  './apple-touch-icon.png'
 ];
 
 self.addEventListener('install', (event) => {
@@ -39,19 +39,30 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
+function shouldCacheResponse(response) {
+  if (!response || !response.ok || response.type !== 'basic') return false;
+  const cc = (response.headers.get('Cache-Control') || '').toLowerCase();
+  if (cc.includes('no-store') || cc.includes('private')) return false;
+  return true;
+}
+
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
 
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Para imágenes estáticas locales: Stale-While-Revalidate (rápidas y siempre actualizadas)
-  if (/\.(png|jpg|jpeg|webp|svg|ico)$/i.test(url.pathname)) {
+  // Regla 9.6: NUNCA cachear endpoints /api/* ni respuestas privadas/autenticadas
+  if (url.pathname.startsWith('/api/')) return;
+  if (event.request.headers && event.request.headers.get('Authorization')) return;
+
+  // Para imágenes estáticas locales: Stale-While-Revalidate
+  if (/\.(png|jpg|jpeg|webp|avif|svg|ico)$/i.test(url.pathname)) {
     event.respondWith(
       caches.match(event.request).then((cached) => {
         const networkFetch = fetch(event.request)
           .then((response) => {
-            if (response && response.ok) {
+            if (shouldCacheResponse(response)) {
               const clone = response.clone();
               caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
             }
@@ -68,7 +79,7 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     fetch(event.request)
       .then((networkResponse) => {
-        if (networkResponse && networkResponse.ok) {
+        if (shouldCacheResponse(networkResponse)) {
           const responseClone = networkResponse.clone();
           caches.open(CACHE_NAME).then((cache) => {
             cache.put(event.request, responseClone);
@@ -76,10 +87,12 @@ self.addEventListener('fetch', (event) => {
         }
         return networkResponse;
       })
-      .catch(() => caches.match(event.request).then((cached) => {
-        if (cached) return cached;
-        if (event.request.mode === 'navigate') return caches.match('./index.html');
-        return cached;
-      }))
+      .catch(() =>
+        caches.match(event.request).then((cached) => {
+          if (cached) return cached;
+          if (event.request.mode === 'navigate') return caches.match('./index.html');
+          return cached;
+        })
+      )
   );
 });
