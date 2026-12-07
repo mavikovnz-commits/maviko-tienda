@@ -14,14 +14,14 @@ const {
   buildClearSessionCookieHeader,
   isRequestSecure,
   safeLogError
-} = require('../lib/security');
+} = require('./_lib/security');
 const {
   normalizePhone,
   formatPhoneForDisplay,
   isValidEmail,
   formatCaracasTimestamp
-} = require('../lib/validation');
-const { callAppsScript } = require('../lib/appsScriptClient');
+} = require('./_lib/validation');
+const { callAppsScript } = require('./_lib/appsScriptClient');
 
 const OTP_TTL_MS = 10 * 60 * 1000; // 10 minutos
 const OTP_MAX_ATTEMPTS = 5;

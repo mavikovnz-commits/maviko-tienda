@@ -7,14 +7,14 @@ const {
   readJsonBody,
   sendJson,
   safeLogError
-} = require('../lib/security');
+} = require('./_lib/security');
 const {
   validateVipSubscriptionRequest,
   sanitizeForSheet,
   formatCaracasTimestamp,
   formatCaracasDisplayDate
-} = require('../lib/validation');
-const { callAppsScript } = require('../lib/appsScriptClient');
+} = require('./_lib/validation');
+const { callAppsScript } = require('./_lib/appsScriptClient');
 
 function createHandler(deps = {}) {
   const callBackend = deps.callAppsScript || callAppsScript;

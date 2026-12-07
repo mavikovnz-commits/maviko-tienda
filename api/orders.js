@@ -8,7 +8,7 @@ const {
   sendJson,
   safeLogError,
   getAuthenticatedSession
-} = require('../lib/security');
+} = require('./_lib/security');
 const {
   validateOrderRequest,
   validateReportPaymentRequest,
@@ -16,13 +16,13 @@ const {
   sanitizeForSheet,
   formatCaracasTimestamp,
   formatCaracasDisplayDate
-} = require('../lib/validation');
+} = require('./_lib/validation');
 const {
   fetchCatalog,
   fetchAuthoritativeBCVRate,
   priceAndValidateOrder
-} = require('../lib/catalog');
-const { callAppsScript } = require('../lib/appsScriptClient');
+} = require('./_lib/catalog');
+const { callAppsScript } = require('./_lib/appsScriptClient');
 
 function createHandler(deps = {}) {
   const getCatalog = deps.fetchCatalog || fetchCatalog;

@@ -7,18 +7,18 @@ const {
   readJsonBody,
   sendJson,
   safeLogError
-} = require('../lib/security');
+} = require('./_lib/security');
 const {
   validateAbandonedCartRequest,
   sanitizeForSheet,
   formatCaracasTimestamp,
   formatCaracasDisplayDate
-} = require('../lib/validation');
+} = require('./_lib/validation');
 const {
   fetchCatalog,
   fetchAuthoritativeBCVRate
-} = require('../lib/catalog');
-const { callAppsScript } = require('../lib/appsScriptClient');
+} = require('./_lib/catalog');
+const { callAppsScript } = require('./_lib/appsScriptClient');
 
 function createHandler(deps = {}) {
   const callBackend = deps.callAppsScript || callAppsScript;

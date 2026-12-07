@@ -1,0 +1,8 @@
+# Archivos internos y de pruebas que NUNCA deben publicarse como estáticos en Vercel
+apps-script/
+tests/
+kit-redes/
+.env.example
+.env
+.env.*
+.gitignore

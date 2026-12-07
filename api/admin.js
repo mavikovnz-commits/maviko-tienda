@@ -7,7 +7,7 @@ const {
   sendJson,
   verifyAdminAuthorization,
   safeLogError
-} = require('../lib/security');
+} = require('./_lib/security');
 const {
   ORDER_STATES,
   COUPON_STATES,
@@ -17,8 +17,8 @@ const {
   isValidOrderCode,
   isValidCouponCode,
   formatCaracasTimestamp
-} = require('../lib/validation');
-const { callAppsScript } = require('../lib/appsScriptClient');
+} = require('./_lib/validation');
+const { callAppsScript } = require('./_lib/appsScriptClient');
 
 const ALLOWED_ADMIN_ACTIONS = new Set([
   'confirm_payment',

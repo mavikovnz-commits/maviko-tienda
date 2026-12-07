@@ -6,18 +6,18 @@ const assert = require('node:assert/strict');
 const {
   resetRateLimitsForTests,
   signBridgeEnvelope
-} = require('../lib/security');
+} = require('../api/_lib/security');
 const {
   normalizePhone,
   sanitizeForSheet,
   validateSafeMediaUrl
-} = require('../lib/validation');
+} = require('../api/_lib/validation');
 const {
   parseCatalogFromGviz,
   priceAndValidateOrder,
   resetCatalogCacheForTests
-} = require('../lib/catalog');
-const { callAppsScript } = require('../lib/appsScriptClient');
+} = require('../api/_lib/catalog');
+const { callAppsScript } = require('../api/_lib/appsScriptClient');
 
 const catalogApi = require('../api/catalog');
 const paymentMethodsApi = require('../api/payment-methods');
@@ -835,7 +835,7 @@ test('Seguridad adicional: montos/cantidades negativas, payload sobredimensionad
 
 test('Catálogo: recuperación y respaldo stale ante caída temporal de Google Sheets', async () => {
   resetCatalogCacheForTests();
-  const { fetchCatalog } = require('../lib/catalog');
+  const { fetchCatalog } = require('../api/_lib/catalog');
 
   const okGvizPayload = `/*O_o*/\ngoogle.visualization.Query.setResponse(${JSON.stringify({
     table: {

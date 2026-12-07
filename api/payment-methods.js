@@ -5,7 +5,7 @@ const {
   checkRateLimit,
   checkAllowedOrigin,
   sendJson
-} = require('../lib/security');
+} = require('./_lib/security');
 
 function maskCedula(raw) {
   const str = String(raw || '').trim();

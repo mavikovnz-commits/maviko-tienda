@@ -5,12 +5,12 @@ const {
   checkRateLimit,
   sendJson,
   safeLogError
-} = require('../lib/security');
+} = require('./_lib/security');
 const {
   fetchCatalog,
   fetchAuthoritativeBCVRate
-} = require('../lib/catalog');
-const { formatCaracasTimestamp } = require('../lib/validation');
+} = require('./_lib/catalog');
+const { formatCaracasTimestamp } = require('./_lib/validation');
 
 function createHandler(deps = {}) {
   const getCatalog = deps.fetchCatalog || fetchCatalog;
