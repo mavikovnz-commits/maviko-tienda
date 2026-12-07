@@ -1,0 +1,15 @@
+# Dependencies & build
+node_modules/
+.vercel/
+
+# Environment variables (NEVER commit secrets)
+.env
+.env.local
+.env.*.local
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+
+# Local marketing assets not used by web storefront
+kit-redes/

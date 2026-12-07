@@ -1,4 +1,8 @@
 User-agent: *
 Allow: /
+Disallow: /api/
+Disallow: /apps-script/
+Disallow: /lib/
+Disallow: /tests/
 
 Sitemap: https://maviko-tienda.vercel.app/sitemap.xml

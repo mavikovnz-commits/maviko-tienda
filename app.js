@@ -1,12 +1,21 @@
 'use strict';
 
-const GOOGLE_SHEET_ID = "1COZTlUBgqv2GPT6TMG1mfkkvliprvBGZw4-0-PTw5dM";
-const GID_CATALOGO_WEB = "1599022863";
-const WEBHOOK_APPSCRIPT_URL = "https://script.google.com/macros/s/AKfycbzlSDhHTEkH7Kd_ZVS-wwZf2c1AMba5PrW8pYemAwnOhYf-3a8v9CVcU3VFRvghgjFP/exec";
+const API_ENDPOINTS = {
+  CATALOG: '/api/catalog',
+  PAYMENT_METHODS: '/api/payment-methods',
+  ORDERS: '/api/orders',
+  COUPONS: '/api/coupons',
+  VIP: '/api/vip',
+  ABANDONED_CART: '/api/abandoned-cart',
+  ACCOUNT: '/api/account'
+};
+
 const NUMERO_WHATSAPP = "584127701750";
 const META_ENVIO_USD = 60;
 const PRODUCTOS_POR_PAGINA = 24;
 const IMAGEN_RESPALDO = "./maviko-monogram.svg";
+const CATALOG_CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutos
+const CLIENT_DATA_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 días máximo
 
 const MARCAS_CONOCIDAS = [
   "Nike", "Jordan", "Adidas", "New Balance", "Puma", "Converse", "Vans",
@@ -37,19 +46,11 @@ const ALIAS_MARCAS = {
 const STORAGE_KEYS = {
   CARRITO: 'maviko_carrito',
   CARRITO_TS: 'maviko_carrito_timestamp',
-  CATALOGO: 'maviko_catalogo_cache_v1',
+  CATALOGO: 'maviko_catalogo_cache_v2',
   TASA_BCV: 'maviko_tasa_bcv_cache',
   FAVORITOS: 'maviko_favoritos_v1',
   OFERTAS_VISTAS: 'maviko_ofertas_vistas',
-  CUPONES_VERIFICADOS: 'maviko_cupones_verificados',
-  CLIENTE: 'maviko_cliente_v1',
-  HISTORIAL_LOCAL: 'maviko_pedidos_local_v1'
-};
-
-const DATOS_PAGO_MOVIL = {
-  banco: "Banco de Venezuela (0102)",
-  cedula: "V-20.907.946",
-  telefono: "0412-7701750"
+  CLIENTE: 'maviko_cliente_v1'
 };
 
 let tasaBCV = parseFloat(localStorage.getItem(STORAGE_KEYS.TASA_BCV)) || 0;
@@ -68,7 +69,6 @@ let tallaSeleccionadaActual = "";
 let costoEnvioAdicional = 0;
 let cuponAplicado = null; // { codigo, descuentoUSD, minCompraUSD }
 let toastTimeout = null;
-let timerEsperaJSONP = null;
 let timerAbandonoLead = null;
 let ultimoLeadEnviadoFirma = "";
 let eventoInstalacionDirecta = window.__mavikoDeferredInstallPrompt || null;
@@ -80,6 +80,12 @@ let touchStartY = 0;
 let historialModalActivo = false;
 let historialCarritoActivo = false;
 let detalleInicialAbierto = false;
+let enviandoPedido = false;
+let pendingOrderRequestId = null;
+let paymentMethodsCache = { info: null, checkout: null };
+let sesionVerificada = false;
+let telefonoSesionVerificada = '';
+let catalogoEsCacheAntigua = false;
 
 // ======================== UTILIDADES GENERALES ========================
 
@@ -92,17 +98,40 @@ function leerJSONStorage(clave, defecto) {
   }
 }
 
-function leerCuponesVerificados() {
+function sanitizeMediaUrl(url) {
+  const raw = String(url || '').trim();
+  if (!raw) return IMAGEN_RESPALDO;
+  if (raw.startsWith('./') && !raw.includes('..')) return raw;
   try {
-    return JSON.parse(sessionStorage.getItem(STORAGE_KEYS.CUPONES_VERIFICADOS) || '[]');
-  } catch (e) {
-    return [];
-  }
+    const parsed = new URL(raw);
+    if (parsed.protocol === 'https:') return parsed.toString();
+  } catch (e) {}
+  return IMAGEN_RESPALDO;
 }
 
-function guardarCuponesVerificados(lista) {
+function generarRequestId() {
+  if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+    return `req_${window.crypto.randomUUID()}`;
+  }
+  const arr = new Uint8Array(16);
+  if (window.crypto && window.crypto.getRandomValues) {
+    window.crypto.getRandomValues(arr);
+  }
+  const hex = Array.from(arr, b => b.toString(16).padStart(2, '0')).join('');
+  return `req_${Date.now()}_${hex || Math.random().toString(36).slice(2, 12)}`;
+}
+
+function limpiarDatosClienteExpirados() {
   try {
-    sessionStorage.setItem(STORAGE_KEYS.CUPONES_VERIFICADOS, JSON.stringify(lista));
+    // Limpiar claves obsoletas de versiones anteriores que guardaban historial/cupones locales
+    localStorage.removeItem('maviko_pedidos_local_v1');
+    localStorage.removeItem('maviko_catalogo_cache_v1');
+    sessionStorage.removeItem('maviko_cupones_verificados');
+
+    const datos = leerJSONStorage(STORAGE_KEYS.CLIENTE, null);
+    if (datos && datos.savedAt && Date.now() - Number(datos.savedAt) > CLIENT_DATA_TTL_MS) {
+      localStorage.removeItem(STORAGE_KEYS.CLIENTE);
+    }
   } catch (e) {}
 }
 
@@ -414,13 +443,15 @@ function guardarDatosCliente() {
       telefono: document.getElementById('telefonoCliente')?.value.trim() || '',
       agencia: document.getElementById('empresaEnvio')?.value || '',
       metodoPago: document.getElementById('metodoPago')?.value || '',
-      direccion: document.getElementById('direccionEnvio')?.value.trim() || ''
+      direccion: document.getElementById('direccionEnvio')?.value.trim() || '',
+      savedAt: Date.now()
     };
     localStorage.setItem(STORAGE_KEYS.CLIENTE, JSON.stringify(datos));
   } catch (e) {}
 }
 
 function cargarDatosClienteGuardados() {
+  limpiarDatosClienteExpirados();
   const datos = leerJSONStorage(STORAGE_KEYS.CLIENTE, null);
   if (!datos) return;
   const setVal = (id, val) => {
@@ -446,7 +477,7 @@ function cargarDatosClienteGuardados() {
   }
 }
 
-// ======================== CATÁLOGO GOOGLE SHEETS + CACHÉ INSTANTÁNEA ========================
+// ======================== CATÁLOGO VÍA API VERCEL + CACHÉ CONTROLADA ========================
 
 function actualizarEstadoSync(tipo, texto) {
   const el = document.getElementById('estadoSync');
@@ -463,13 +494,49 @@ function actualizarEstadoSync(tipo, texto) {
   }
 }
 
+function formatearHoraSync(isoOrMs) {
+  try {
+    const d = new Date(isoOrMs);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleTimeString('es-VE', { hour: '2-digit', minute: '2-digit' });
+  } catch (e) {
+    return '';
+  }
+}
+
+function normalizarListaProductos(rawList) {
+  return (Array.isArray(rawList) ? rawList : [])
+    .filter(p => p && p.id && p.nombre && Number.isFinite(Number(p.precioUSD)) && Number(p.precioUSD) > 0)
+    .map(p => {
+      const galeriaSegura = (Array.isArray(p.galeriaFotos) ? p.galeriaFotos : [])
+        .map(sanitizeMediaUrl)
+        .filter(u => u && u !== IMAGEN_RESPALDO);
+      const videoSeguro = p.videoURL ? sanitizeMediaUrl(p.videoURL) : null;
+      return {
+        ...p,
+        precioUSD: Number(p.precioUSD),
+        precioAnteriorUSD: Number(p.precioAnteriorUSD || 0) > Number(p.precioUSD) ? Number(p.precioAnteriorUSD) : 0,
+        marca: detectarMarca(p) || '',
+        imagen: galeriaSegura[0] || sanitizeMediaUrl(p.imagen),
+        galeriaFotos: galeriaSegura.length > 0 ? galeriaSegura : [IMAGEN_RESPALDO],
+        videoURL: videoSeguro && videoSeguro !== IMAGEN_RESPALDO ? videoSeguro : null
+      };
+    });
+}
+
 function cargarCatalogoDesdeCache() {
   const cache = leerJSONStorage(STORAGE_KEYS.CATALOGO, null);
   if (cache && Array.isArray(cache.productos) && cache.productos.length > 0) {
-    const normalizados = cache.productos.map(p => ({
-      ...p,
-      marca: detectarMarca({ ...p, marca: '' }) || ''
-    }));
+    const edadMs = Date.now() - Number(cache.updatedAt || 0);
+    // No mostrar caché excesivamente obsoleta (> 24h) como si fuera stock confirmado
+    if (edadMs > 24 * 60 * 60 * 1000) {
+      try { localStorage.removeItem(STORAGE_KEYS.CATALOGO); } catch (e) {}
+      return;
+    }
+    const normalizados = normalizarListaProductos(cache.productos);
+    if (normalizados.length === 0) return;
+
+    catalogoEsCacheAntigua = edadMs > CATALOG_CACHE_TTL_MS;
     productos = surtirProductosPorCategoria(normalizados);
     aplicarFiltrosDesdeURL();
     generarBotonesCategoriasDinamicos();
@@ -482,121 +549,59 @@ function cargarCatalogoDesdeCache() {
   }
 }
 
-function cargarCatalogoDesdeHoja() {
-  const callbackName = "manejarRespuestaGoogleSheets";
-  const scriptUrl = `https://docs.google.com/spreadsheets/d/${GOOGLE_SHEET_ID}/gviz/tq?tqx=responseHandler:${callbackName}&gid=${GID_CATALOGO_WEB}&_t=${Date.now()}`;
-
-  clearTimeout(timerEsperaJSONP);
-  timerEsperaJSONP = setTimeout(() => {
-    const container = document.getElementById('gridProductos');
-    if (productos && productos.length > 0) {
-      actualizarEstadoSync('warn', 'Mostrando catálogo guardado');
-      return;
-    }
-    if (container) {
-      container.innerHTML = `
-        <div class="col-span-full bg-white border border-[#E8E3DC] p-8 rounded-3xl text-center space-y-3">
-          <i class="fa-solid fa-triangle-exclamation text-[#B8532A] text-2xl"></i>
-          <h3 class="font-editorial text-lg text-[#141413]">Aviso de Sincronización</h3>
-          <p class="text-[#6B665E] text-xs max-w-lg mx-auto bg-[#FAF8F5] p-3 rounded-xl border border-[#E8E3DC]">
-            El catálogo tardó en responder. Verifica tu conexión a internet e intenta nuevamente.
-          </p>
-          <button onclick="cargarCatalogoDesdeHoja()" class="bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium px-5 py-2.5 rounded-full text-xs cursor-pointer">
-            Reintentar ahora
-          </button>
-        </div>
-      `;
-    }
-  }, 10000);
-
-  const prev = document.getElementById('jsonp-sheets');
-  if (prev) prev.remove();
-
-  const script = document.createElement('script');
-  script.src = scriptUrl;
-  script.id = 'jsonp-sheets';
-  script.onerror = () => {
-    if (productos.length > 0) {
-      actualizarEstadoSync('warn', 'Sin conexión · Catálogo en caché');
-    }
-  };
-  document.body.appendChild(script);
+function mostrarErrorCargaCatalogo(mensaje) {
+  const container = document.getElementById('gridProductos');
+  if (!container) return;
+  container.innerHTML = `
+    <div class="col-span-full bg-white border border-[#E8E3DC] p-8 rounded-3xl text-center space-y-3">
+      <i class="fa-solid fa-triangle-exclamation text-[#B8532A] text-2xl"></i>
+      <h3 class="font-editorial text-lg text-[#141413]">Aviso de Sincronización</h3>
+      <p class="text-[#6B665E] text-xs max-w-lg mx-auto bg-[#FAF8F5] p-3 rounded-xl border border-[#E8E3DC]">
+        ${escapeHTML(mensaje || 'No pudimos conectar con el catálogo en este momento. Verifica tu conexión e intenta nuevamente.')}
+      </p>
+      <button type="button" onclick="cargarCatalogoDesdeHoja(true)" class="bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium px-5 py-2.5 rounded-full text-xs cursor-pointer">
+        Reintentar ahora
+      </button>
+    </div>
+  `;
 }
 
-window.manejarRespuestaGoogleSheets = function(data) {
-  clearTimeout(timerEsperaJSONP);
+async function cargarCatalogoDesdeHoja(forceRefresh = false) {
+  actualizarEstadoSync('cargando', 'Sincronizando catálogo...');
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 10000);
 
   try {
-    if (!data || !data.table || !data.table.rows) return;
+    const url = forceRefresh ? `${API_ENDPOINTS.CATALOG}?refresh=1` : API_ENDPOINTS.CATALOG;
+    const resp = await fetch(url, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal: controller.signal
+    });
+    const payload = await resp.json();
 
-    const cabeceras = data.table.cols.map(c => (c.label || '').trim().toLowerCase().replace(/\s+/g, '_'));
-    const filas = data.table.rows;
+    if (!resp.ok || !payload.ok || !payload.data || !Array.isArray(payload.data.products)) {
+      throw new Error(payload?.message || 'Respuesta inválida del servidor de catálogo.');
+    }
 
-    const nuevosProductos = filas
-      .map(r => {
-        const obj = {};
-        (r.c || []).forEach((celda, idx) => {
-          const cab = cabeceras[idx] || `col_${idx}`;
-          obj[cab] = celda && celda.v !== null && celda.v !== undefined ? String(celda.v) : '';
-        });
-        return obj;
-      })
-      .filter(f => {
-        const val = (f.activo || '').trim().toUpperCase();
-        return val === 'TRUE' || val === 'VERDADERO' || val === 'SI' || val === '1';
-      })
-      .map(f => {
-        const mapaTallas = {};
-        let stockTotal = 0;
-        const campoStock = f.stock_tallas || "";
-
-        if (campoStock.includes(':')) {
-          campoStock.split(',').forEach(par => {
-            const [t, cant] = par.split(':');
-            if (t && cant !== undefined) {
-              const qty = parseInt(cant.trim(), 10) || 0;
-              mapaTallas[t.trim().toUpperCase()] = qty;
-              stockTotal += qty;
-            }
-          });
-        } else {
-          stockTotal = parseInt(campoStock.trim(), 10) || 0;
-        }
-
-        const galeriaFotos = [f.foto_1, f.foto_2, f.foto_3, f.foto_4]
-          .map(u => (u || '').trim())
-          .filter(url => url.length > 0);
-        const ficha = f.ficha_tecnica ? f.ficha_tecnica.split('|').map(item => item.trim()).filter(Boolean) : [];
-        const precioLimpio = (f.preciousd || f.precio || '0').replace(/[^0-9.,]/g, '').replace(',', '.');
-        const precioAnteriorLimpio = (f.precio_anterior || '0').replace(/[^0-9.,]/g, '').replace(',', '.');
-
-        const precioActualNum = parseFloat(precioLimpio) || 0;
-        const precioAnteriorNum = parseFloat(precioAnteriorLimpio) || 0;
-        const catLimpia = (f.categoria || "otros").trim().toLowerCase();
-
-        return {
-          id: (f.id || '').trim(),
-          nombre: (f.nombre || 'Sin nombre').trim(),
-          categoria: catLimpia,
-          marca: detectarMarca(f),
-          precioUSD: precioActualNum,
-          precioAnteriorUSD: precioAnteriorNum > precioActualNum ? precioAnteriorNum : 0,
-          mapaTallas,
-          tieneTallas: Object.keys(mapaTallas).length > 0,
-          stockTotal,
-          imagen: galeriaFotos[0] || IMAGEN_RESPALDO,
-          galeriaFotos,
-          videoURL: f.video_url ? f.video_url.trim() : null,
-          descripcion: (f.descripcion || '').trim(),
-          fichaTecnica: ficha
-        };
-      });
+    const nuevosProductos = normalizarListaProductos(payload.data.products);
+    if (nuevosProductos.length === 0) {
+      throw new Error('No se encontraron productos válidos con precio activo.');
+    }
 
     productos = surtirProductosPorCategoria(nuevosProductos);
+    catalogoEsCacheAntigua = Boolean(payload.data.stale);
 
+    // Sincronizar tasa BCV oficial incluida en el payload del servidor
+    if (payload.data.bcv && Number(payload.data.bcv.rate) > 10) {
+      aplicarTasaBCV(Number(payload.data.bcv.rate));
+    }
+
+    const syncedAt = payload.data.syncedAt || new Date().toISOString();
     try {
       localStorage.setItem(STORAGE_KEYS.CATALOGO, JSON.stringify({
         updatedAt: Date.now(),
+        syncedAt,
         productos
       }));
     } catch (e) {}
@@ -608,13 +613,26 @@ window.manejarRespuestaGoogleSheets = function(data) {
     renderCarruselOfertas();
     renderProductos(obtenerProductosFiltrados());
     verificarYNotificarOfertasNuevas(productos);
-    actualizarEstadoSync('ok', 'Catálogo actualizado');
+
+    const horaFmt = formatearHoraSync(syncedAt);
+    if (payload.data.stale) {
+      actualizarEstadoSync('warn', `Respaldo (${horaFmt}) · Precios sujetos a confirmación`);
+    } else {
+      actualizarEstadoSync('ok', horaFmt ? `Actualizado ${horaFmt}` : 'Catálogo actualizado');
+    }
     abrirProductoDesdeURLSiAplica();
   } catch (err) {
-    console.error("Error interpretando datos:", err);
-    actualizarEstadoSync('warn', 'Error leyendo catálogo');
+    if (productos.length > 0) {
+      catalogoEsCacheAntigua = true;
+      actualizarEstadoSync('warn', 'Sin conexión · Catálogo en caché (no confirmado)');
+    } else {
+      actualizarEstadoSync('warn', 'Sin conexión con el catálogo');
+      mostrarErrorCargaCatalogo('No pudimos cargar los precios y disponibilidad en tiempo real. Reintenta en unos segundos.');
+    }
+  } finally {
+    clearTimeout(timeoutId);
   }
-};
+}
 
 function abrirProductoDesdeURLSiAplica() {
   if (detalleInicialAbierto || !productos.length) return;
@@ -1302,7 +1320,31 @@ function renderProductos(lista) {
   renderPaginacion(lista.length, totalPaginas);
 }
 
-// ======================== TASA BCV (CON RESPALDO Y RE-RENDER) ========================
+// ======================== TASA BCV (DESDE SERVIDOR + ZONA HORARIA CARACAS) ========================
+
+function aplicarTasaBCV(nuevaTasa) {
+  const displayEl = document.getElementById('displayTasa');
+  if (!Number.isFinite(nuevaTasa) || nuevaTasa <= 10) return;
+
+  const cambio = Math.abs(nuevaTasa - tasaBCV) > 0.001;
+  tasaBCV = Math.round(nuevaTasa * 100) / 100;
+  try {
+    localStorage.setItem(STORAGE_KEYS.TASA_BCV, tasaBCV.toFixed(2));
+  } catch (e) {}
+
+  if (displayEl) displayEl.innerText = tasaBCV.toFixed(2);
+  actualizarCarritoUI();
+
+  if (cambio && productos.length > 0) {
+    renderProductos(obtenerProductosFiltrados());
+  }
+  if (productoModalActual) {
+    const modalBs = document.getElementById('precioModalBS');
+    if (modalBs) modalBs.innerText = `/ ${formatearBs(productoModalActual.precioUSD)}`;
+    const footerBs = document.getElementById('precioModalFooterBS');
+    if (footerBs) footerBs.innerText = formatearBs(productoModalActual.precioUSD);
+  }
+}
 
 async function obtenerTasaBCV() {
   const displayEl = document.getElementById('displayTasa');
@@ -1310,65 +1352,38 @@ async function obtenerTasaBCV() {
     displayEl.innerText = tasaBCV.toFixed(2);
   }
 
-  let nuevaTasa = null;
-
-  // Fuente 1: rates.dolarvzla.com
   try {
-    const resp = await fetch('https://rates.dolarvzla.com/bcv/current.json', { cache: 'no-store' });
+    const resp = await fetch(`${API_ENDPOINTS.CATALOG}?only=bcv`, { cache: 'no-store' });
     if (resp.ok) {
-      const datos = await resp.json();
-      const val = parseFloat(datos?.current?.usd);
-      if (val && val > 10) nuevaTasa = val;
+      const payload = await resp.json();
+      const rate = Number(payload?.data?.bcv?.rate || 0);
+      if (rate > 10) {
+        aplicarTasaBCV(rate);
+        return;
+      }
     }
   } catch (e) {}
 
-  // Fuente 2 (Respaldo): ve.dolarapi.com
-  if (!nuevaTasa) {
-    try {
-      const resp2 = await fetch('https://ve.dolarapi.com/v1/dolares/oficial', { cache: 'no-store' });
-      if (resp2.ok) {
-        const datos2 = await resp2.json();
-        const val2 = parseFloat(datos2?.promedio);
-        if (val2 && val2 > 10) nuevaTasa = val2;
-      }
-    } catch (e) {}
-  }
-
-  if (nuevaTasa) {
-    const cambio = Math.abs(nuevaTasa - tasaBCV) > 0.001;
-    tasaBCV = nuevaTasa;
-    try {
-      localStorage.setItem(STORAGE_KEYS.TASA_BCV, tasaBCV.toFixed(2));
-    } catch (e) {}
-
-    if (displayEl) displayEl.innerText = tasaBCV.toFixed(2);
-    actualizarCarritoUI();
-
-    // Re-renderizar tarjetas y modal si el catálogo ya estaba cargado para mostrar Bs exactos
-    if (cambio && productos.length > 0) {
-      renderProductos(obtenerProductosFiltrados());
-    }
-    if (productoModalActual) {
-      const modalBs = document.getElementById('precioModalBS');
-      if (modalBs) modalBs.innerText = `/ ${formatearBs(productoModalActual.precioUSD)}`;
-      const footerBs = document.getElementById('precioModalFooterBS');
-      if (footerBs) footerBs.innerText = formatearBs(productoModalActual.precioUSD);
-    }
-  } else if (displayEl) {
+  if (displayEl) {
     displayEl.innerText = tasaBCV > 0 ? tasaBCV.toFixed(2) : 'Consultar';
   }
 }
 
 function iniciarContadorBCV() {
   function actualizarTimer() {
-    const ahora = new Date();
-    const objetivo = new Date();
-    objetivo.setHours(17, 0, 0, 0);
-    if (ahora >= objetivo) objetivo.setDate(objetivo.getDate() + 1);
+    // Venezuela siempre es UTC-4 (sin horario de verano)
+    const ahoraUtcMs = Date.now();
+    const caracasOffsetMs = 4 * 60 * 60 * 1000;
+    const caracasNow = new Date(ahoraUtcMs - caracasOffsetMs);
+    const targetCaracas = new Date(caracasNow.getTime());
+    targetCaracas.setUTCHours(17, 0, 0, 0);
+    if (caracasNow >= targetCaracas) {
+      targetCaracas.setUTCDate(targetCaracas.getUTCDate() + 1);
+    }
 
-    const diferencia = objetivo - ahora;
+    const diferencia = Math.max(0, targetCaracas.getTime() - caracasNow.getTime());
     const horas = Math.floor((diferencia / (1000 * 60 * 60)) % 24);
-    const minutos = Math.floor((diferencia / 1000 / 60) % 60);
+    const minutos = Math.floor((diferencia / (1000 * 60)) % 60);
     const segundos = Math.floor((diferencia / 1000) % 60);
 
     const el = document.getElementById('timerBCV');
@@ -2013,6 +2028,10 @@ function agregarAlCarritoAccionDirecta(id) {
 function agregarAlCarrito(id, talla = "") {
   const prod = productos.find(p => p.id === id);
   if (!prod) return;
+  if (!prod.id || !Number.isFinite(Number(prod.precioUSD)) || Number(prod.precioUSD) <= 0) {
+    mostrarToast('Este producto no tiene un precio válido configurado. Consúltanos por WhatsApp.', 'Producto no disponible', true);
+    return;
+  }
   const claveCarrito = `${id}-${talla}`;
   const existe = carrito.find(item => item.clave === claveCarrito);
 
@@ -2035,6 +2054,8 @@ function agregarAlCarrito(id, talla = "") {
     });
   }
 
+  pendingOrderRequestId = null;
+
   trackEvent('add_to_cart', {
     currency: 'USD',
     value: prod.precioUSD,
@@ -2056,7 +2077,7 @@ function agregarEncargoExternoAlCarrito() {
     document.getElementById('extNombreProd')?.focus();
     return;
   }
-  const idExt = `EXT-${Date.now().toString().slice(-4)}`;
+  const idExt = `EXT-${Date.now().toString().slice(-6)}`;
   carrito.push({
     id: idExt,
     clave: idExt,
@@ -2068,6 +2089,7 @@ function agregarEncargoExternoAlCarrito() {
     modalidad: 'Encargo',
     esExterno: true
   });
+  pendingOrderRequestId = null;
   document.getElementById('extNombreProd').value = '';
   document.getElementById('extTallaColor').value = '';
   toggleEncargoExterno(false);
@@ -2078,11 +2100,34 @@ function agregarEncargoExternoAlCarrito() {
 
 function cambiarModalidadItem(clave, nuevaModalidad) {
   const item = carrito.find(i => i.clave === clave);
-  if (item) {
-    item.modalidad = nuevaModalidad;
-    guardarCarritoEnStorage();
+  if (!item) return;
+
+  if (item.esExterno && nuevaModalidad !== 'Encargo') {
+    mostrarToast('Los encargos especiales solo están disponibles bajo modalidad "Por Encargo".', 'Solo por encargo', true);
     actualizarCarritoUI();
+    return;
   }
+
+  if (nuevaModalidad === 'Inmediata') {
+    const prod = productos.find(p => p.id === item.id);
+    const limiteStock = prod ? (item.tallaSeleccionada ? (prod.mapaTallas[item.tallaSeleccionada] || 0) : prod.stockTotal) : 0;
+    if (limiteStock < item.cantidad) {
+      mostrarToast(
+        limiteStock <= 0
+          ? 'Este artículo no tiene stock inmediato; debe solicitarse "Por Encargo".'
+          : `Solo hay ${limiteStock} und. disponibles para entrega inmediata.`,
+        'Stock insuficiente',
+        true
+      );
+      actualizarCarritoUI();
+      return;
+    }
+  }
+
+  item.modalidad = nuevaModalidad;
+  pendingOrderRequestId = null;
+  guardarCarritoEnStorage();
+  actualizarCarritoUI();
 }
 
 function cambiarCantidad(clave, delta) {
@@ -2101,6 +2146,7 @@ function cambiarCantidad(clave, delta) {
     if (item.cantidad <= 0) {
       carrito = carrito.filter(i => i.clave !== clave);
     }
+    pendingOrderRequestId = null;
   }
   guardarCarritoEnStorage();
   actualizarCarritoUI();
@@ -2109,20 +2155,34 @@ function cambiarCantidad(clave, delta) {
 function eliminarItemCarrito(clave) {
   vibrar();
   carrito = carrito.filter(i => i.clave !== clave);
+  pendingOrderRequestId = null;
   guardarCarritoEnStorage();
   actualizarCarritoUI();
 }
 
-function vaciarCarrito() {
+function solicitarVaciarCarrito() {
   if (carrito.length === 0) return;
-  if (confirm("¿Estás seguro de que deseas vaciar tu carrito?")) {
-    carrito = [];
-    cuponAplicado = null;
-    const msgCupon = document.getElementById('mensajeCuponEstado');
-    if (msgCupon) msgCupon.classList.add('hidden');
-    guardarCarritoEnStorage();
-    actualizarCarritoUI();
-  }
+  document.getElementById('confirmVaciarBar')?.classList.remove('hidden');
+}
+
+function cancelarVaciarCarrito() {
+  document.getElementById('confirmVaciarBar')?.classList.add('hidden');
+}
+
+function confirmarVaciarCarrito() {
+  document.getElementById('confirmVaciarBar')?.classList.add('hidden');
+  carrito = [];
+  cuponAplicado = null;
+  pendingOrderRequestId = null;
+  const msgCupon = document.getElementById('mensajeCuponEstado');
+  if (msgCupon) msgCupon.classList.add('hidden');
+  guardarCarritoEnStorage();
+  actualizarCarritoUI();
+  mostrarToast('Tu bolsa fue vaciada.', 'Bolsa vacía', true);
+}
+
+function vaciarCarrito() {
+  solicitarVaciarCarrito();
 }
 
 function actualizarCostoEnvio() {
@@ -2302,37 +2362,73 @@ function actualizarCarritoUI() {
   }
 }
 
-function mostrarDatosPago() {
-  const metodo = document.getElementById('metodoPago').value;
+async function cargarMetodosPago(context = 'info') {
+  if (paymentMethodsCache[context]) return paymentMethodsCache[context];
+  try {
+    const resp = await fetch(`${API_ENDPOINTS.PAYMENT_METHODS}?context=${encodeURIComponent(context)}`, {
+      cache: 'no-store'
+    });
+    const payload = await resp.json();
+    if (resp.ok && payload.ok && payload.data) {
+      paymentMethodsCache[context] = payload.data;
+      return payload.data;
+    }
+  } catch (e) {}
+  return null;
+}
+
+async function mostrarDatosPago() {
+  const metodo = document.getElementById('metodoPago')?.value || 'Pago Móvil';
   const box = document.getElementById('infoPagoBox');
   const campoRef = document.getElementById('campoReferencia');
+  if (!box || !campoRef) return;
 
-  if (metodo === 'Pago Móvil') {
-    campoRef.classList.remove('hidden');
-    box.innerHTML = `
-      <div class="flex justify-between items-center mb-1">
-        <p class="font-semibold text-[#B8532A]">Datos para Pago Móvil:</p>
-        <div class="flex gap-1.5">
-          <button type="button" onclick="toggleQRModal(true)" class="bg-white hover:border-[#141413] text-[#141413] px-2 py-0.5 rounded-full text-[10px] font-medium border border-[#E8E3DC] cursor-pointer">QR</button>
-          <button type="button" onclick="copiarDatosPagoMovil(this)" class="bg-white hover:border-[#141413] text-[#141413] px-2 py-0.5 rounded-full text-[10px] font-medium border border-[#E8E3DC] transition-all flex items-center gap-1 cursor-pointer">
-            <i class="fa-regular fa-copy text-[#B8532A]"></i> <span>Copiar</span>
-          </button>
-        </div>
-      </div>
-      <p class="text-[#6B665E]"><strong class="text-[#141413]">Banco:</strong> ${DATOS_PAGO_MOVIL.banco} | <strong class="text-[#141413]">CI:</strong> ${DATOS_PAGO_MOVIL.cedula} | <strong class="text-[#141413]">Tel:</strong> ${DATOS_PAGO_MOVIL.telefono}</p>
-    `;
-  } else if (metodo === 'Zelle') {
-    campoRef.classList.remove('hidden');
-    box.innerHTML = `
-      <p class="font-semibold text-[#B8532A] mb-0.5">Datos para Zelle:</p>
-      <p class="text-[#6B665E]"><strong class="text-[#141413]">Correo:</strong> pagos@maviko.com | <strong class="text-[#141413]">Titular:</strong> Maviko C.A.</p>
-    `;
-  } else {
+  if (metodo === 'Efectivo / Divisas') {
     campoRef.classList.add('hidden');
     box.innerHTML = `
       <p class="font-semibold text-[#B8532A] mb-0.5">Efectivo contra entrega:</p>
       <p class="text-[#6B665E]">Pagas en divisas/efectivo al momento de la entrega acordada.</p>
     `;
+    return;
+  }
+
+  campoRef.classList.remove('hidden');
+  box.innerHTML = `<p class="text-[#6B665E]"><i class="fa-solid fa-spinner fa-spin text-[#B8532A] mr-1"></i> Cargando instrucciones de pago...</p>`;
+
+  const cfg = await cargarMetodosPago('checkout');
+  if (metodo === 'Pago Móvil') {
+    const pm = cfg?.pagoMovil;
+    if (pm && pm.disponible) {
+      box.innerHTML = `
+        <div class="flex justify-between items-center mb-1">
+          <p class="font-semibold text-[#B8532A]">Datos para Pago Móvil:</p>
+          <button type="button" onclick="copiarDatosPagoMovil(this)" class="bg-white hover:border-[#141413] text-[#141413] px-2.5 py-0.5 rounded-full text-[10px] font-medium border border-[#E8E3DC] transition-all flex items-center gap-1 cursor-pointer">
+            <i class="fa-regular fa-copy text-[#B8532A]"></i> <span>Copiar</span>
+          </button>
+        </div>
+        <p class="text-[#6B665E]"><strong class="text-[#141413]">Banco:</strong> ${escapeHTML(pm.banco)} | <strong class="text-[#141413]">CI:</strong> ${escapeHTML(pm.cedula)} | <strong class="text-[#141413]">Tel:</strong> ${escapeHTML(pm.telefono)}</p>
+        <p class="text-[10px] text-[#6B665E] pt-1">Confirma disponibilidad antes de transferir. El pago se valida manualmente por administración.</p>
+      `;
+    } else {
+      box.innerHTML = `
+        <p class="font-semibold text-[#B8532A] mb-0.5">Pago Móvil:</p>
+        <p class="text-[#6B665E]">${escapeHTML(pm?.mensaje || 'Recibirás los datos de Pago Móvil por WhatsApp al enviar tu solicitud.')}</p>
+      `;
+    }
+  } else if (metodo === 'Zelle') {
+    const zl = cfg?.zelle;
+    if (zl && zl.disponible) {
+      box.innerHTML = `
+        <p class="font-semibold text-[#B8532A] mb-0.5">Datos para Zelle:</p>
+        <p class="text-[#6B665E]"><strong class="text-[#141413]">Correo:</strong> ${escapeHTML(zl.correo)} | <strong class="text-[#141413]">Titular:</strong> ${escapeHTML(zl.titular)}</p>
+        <p class="text-[10px] text-[#6B665E] pt-1">El pago se confirma únicamente tras verificación bancaria del equipo MAVIKO.</p>
+      `;
+    } else {
+      box.innerHTML = `
+        <p class="font-semibold text-[#B8532A] mb-0.5">Zelle:</p>
+        <p class="text-[#6B665E]">${escapeHTML(zl?.mensaje || 'Solicita los datos de Zelle por WhatsApp al enviar tu pedido.')}</p>
+      `;
+    }
   }
 }
 
@@ -2349,6 +2445,7 @@ function toggleCarrito(forceOpen = false, desdePopState = false) {
     overlay.classList.remove('hidden');
     document.body.classList.add('overflow-hidden');
     setTimeout(() => overlay.classList.remove('opacity-0'), 10);
+    mostrarDatosPago();
     if (!historialCarritoActivo) {
       try {
         history.pushState({ modal: 'carrito' }, '');
@@ -2360,42 +2457,105 @@ function toggleCarrito(forceOpen = false, desdePopState = false) {
     overlay.classList.add('opacity-0');
     document.body.classList.remove('overflow-hidden');
     setTimeout(() => overlay.classList.add('hidden'), 300);
+    cancelarVaciarCarrito();
     if (desdePopState) historialCarritoActivo = false;
     if (carrito.length > 0) enviarLeadAbandonadoSiAplica();
   }
 }
 
-function enviarFormularioSheets(formData) {
-  const uniqueName = `hidden_iframe_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-  const iframe = document.createElement('iframe');
-  iframe.name = uniqueName;
-  iframe.style.display = 'none';
-  document.body.appendChild(iframe);
-
-  const form = document.createElement('form');
-  form.method = 'POST';
-  form.action = WEBHOOK_APPSCRIPT_URL;
-  form.target = uniqueName;
-
-  const input = document.createElement('input');
-  input.type = 'hidden';
-  input.name = 'data';
-  input.value = JSON.stringify(formData);
-  form.appendChild(input);
-
-  document.body.appendChild(form);
-  form.submit();
-  setTimeout(() => {
-    form.remove();
-    iframe.remove();
-  }, 5000);
+function cerrarConfirmacionPedido() {
+  document.getElementById('modalConfirmacionPedido')?.classList.add('hidden');
 }
 
-function enviarPedidoWhatsApp() {
+function mostrarModalConfirmacionPedido(orderData, cliente, telefono, agencia, direccion, metodo, ref, planEncargo, fechaEncargo) {
+  const modal = document.getElementById('modalConfirmacionPedido');
+  const detalle = document.getElementById('detalleConfirmacionPedido');
+  const btnWa = document.getElementById('btnAbrirWhatsAppConfirmado');
+  if (!modal || !detalle || !btnWa) return;
+
+  const totals = orderData.totals || {};
+  const items = Array.isArray(orderData.items) ? orderData.items : [];
+  const totalUSD = Number(totals.totalUSD || 0);
+  const totalBSNum = Number(totals.totalBS || 0);
+  const tasaSegura = Number(totals.tasaBCV || 0);
+  const totalBSFmt = totalBSNum > 0
+    ? totalBSNum.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    : 'Consultar';
+  const waNum = orderData.whatsappNumber || NUMERO_WHATSAPP;
+
+  detalle.innerHTML = `
+    <div class="flex items-center justify-between gap-2 pb-2 border-b border-[#E8E3DC]">
+      <span class="text-[#6B665E]">Código oficial:</span>
+      <span class="font-mono font-semibold text-[#141413] text-[11px] break-all">${escapeHTML(orderData.codigo_pedido)}</span>
+    </div>
+    <div class="flex items-center justify-between gap-2">
+      <span class="text-[#6B665E]">Estado actual:</span>
+      <span class="bg-[#F2EFE9] text-[#B8532A] font-semibold px-2.5 py-0.5 rounded-full border border-[#E8E3DC]">${escapeHTML(orderData.estado)}</span>
+    </div>
+    <div class="flex items-center justify-between gap-2">
+      <span class="text-[#6B665E]">Total verificado USD:</span>
+      <strong class="text-[#141413] text-sm">$${totalUSD.toFixed(2)}</strong>
+    </div>
+    ${tasaSegura > 0 ? `
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-[#6B665E]">Total Bs. (BCV ${tasaSegura.toFixed(2)}):</span>
+        <span class="text-[#141413] font-medium">${escapeHTML(totalBSFmt)} Bs.</span>
+      </div>
+    ` : ''}
+    ${totals.descuentoUSD > 0 ? `
+      <div class="flex items-center justify-between gap-2 text-[#B8532A]">
+        <span>Cupón (${escapeHTML(totals.cuponCodigo)}):</span>
+        <span>-$${Number(totals.descuentoUSD).toFixed(2)}</span>
+      </div>
+    ` : ''}
+    <p class="text-[10px] text-[#6B665E] pt-2 border-t border-[#E8E3DC]">
+      Tus puntos de MAVIKO Club se acreditarán automáticamente cuando administración confirme tu pago.
+    </p>
+  `;
+
+  // Construir mensaje limpio de WhatsApp sin exponer datos innecesarios
+  let mensaje = `*¡Hola Maviko! Envié esta solicitud de pedido:*\n\n`;
+  mensaje += `🔖 *Código:* ${orderData.codigo_pedido}\n`;
+  mensaje += `📌 *Estado:* ${orderData.estado}\n`;
+  mensaje += `👤 *Cliente:* ${cliente}\n`;
+  mensaje += `🚚 *Entrega:* ${agencia}\n`;
+  if (direccion) mensaje += `📍 *Destino:* ${direccion}\n`;
+  mensaje += `💳 *Método de pago:* ${metodo}\n`;
+  if (ref) mensaje += `🔢 *Referencia reportada:* ${ref}\n`;
+
+  const tieneEncargo = items.some(i => i.modalidad === 'Encargo');
+  if (tieneEncargo) {
+    mensaje += `📦 *Plan Encargo:* ${planEncargo}${fechaEncargo ? ' · Fecha: ' + fechaEncargo : ''}\n`;
+  }
+
+  mensaje += `\n📦 *Artículos:*\n`;
+  items.forEach(i => {
+    const etiquetaMod = i.modalidad === 'Encargo' ? ' (Encargo)' : '';
+    const precioTxt = i.esExterno ? 'Por cotizar' : `$${Number(i.subtotalUSD || 0).toFixed(2)}`;
+    mensaje += `• ${i.nombre}${i.talla ? ' (' + i.talla + ')' : ''}${etiquetaMod} [x${i.cantidad}] - ${precioTxt}\n`;
+  });
+
+  if (totals.descuentoUSD > 0) mensaje += `\n🎟️ *Cupón (${totals.cuponCodigo}):* -$${Number(totals.descuentoUSD).toFixed(2)}`;
+  if (totals.envioUSD > 0) mensaje += `\n🚚 *Envío:* +$${Number(totals.envioUSD).toFixed(2)}`;
+  mensaje += `\n💵 *Total USD:* $${totalUSD.toFixed(2)}`;
+  if (tasaSegura > 0) {
+    mensaje += `\n🇻🇪 *Total Bs. (Tasa BCV ${tasaSegura.toFixed(2)}):* ${totalBSFmt} Bs.\n\n`;
+  } else {
+    mensaje += `\n\n`;
+  }
+  mensaje += `⚠️ *Quedo atento para confirmar disponibilidad y validación de pago.*`;
+
+  btnWa.href = `https://wa.me/${waNum}?text=${encodeURIComponent(mensaje)}`;
+  modal.classList.remove('hidden');
+}
+
+async function enviarPedidoWhatsApp() {
+  if (enviandoPedido) return;
   if (!carrito.length) {
-    mostrarToast('Agrega al menos un producto antes de confirmar tu pedido.', 'Tu bolsa está vacía', true);
+    mostrarToast('Agrega al menos un producto antes de enviar tu solicitud.', 'Tu bolsa está vacía', true);
     return;
   }
+
   const cliente = document.getElementById('nombreCliente').value.trim();
   const telefono = document.getElementById('telefonoCliente').value.trim();
   const metodo = document.getElementById('metodoPago').value;
@@ -2405,10 +2565,33 @@ function enviarPedidoWhatsApp() {
   const fechaEncargo = document.getElementById('fechaEncargo')?.value || '';
   const planEncargo = document.getElementById('planPagoEncargo')?.value || '2 Partes (50% Abono / 50% Entrega)';
 
-  if (!cliente || !telefono) {
-    mostrarToast('Completa tu Nombre y número de WhatsApp para enviar el pedido.', 'Datos requeridos', true);
-    (!cliente ? document.getElementById('nombreCliente') : document.getElementById('telefonoCliente'))?.focus();
+  if (!cliente || cliente.length < 2) {
+    mostrarToast('Completa tu Nombre y Apellido para enviar la solicitud.', 'Datos requeridos', true);
+    document.getElementById('nombreCliente')?.focus();
     return;
+  }
+  if (!telefono || telefono.replace(/\D/g, '').length < 10) {
+    mostrarToast('Ingresa un número de WhatsApp válido (Ej: 04121234567).', 'WhatsApp requerido', true);
+    document.getElementById('telefonoCliente')?.focus();
+    return;
+  }
+  if (agencia !== 'Retiro en Tienda' && direccion.length < 3) {
+    mostrarToast('Indica tu ciudad, estado o agencia de entrega.', 'Destino requerido', true);
+    document.getElementById('direccionEnvio')?.focus();
+    return;
+  }
+
+  // Bloqueo anti-doble clic + llave de idempotencia reutilizada si hay reintento de red
+  enviandoPedido = true;
+  if (!pendingOrderRequestId) {
+    pendingOrderRequestId = generarRequestId();
+  }
+
+  const btnEnviar = document.getElementById('btnEnviarPedido');
+  const textoOrigBtn = btnEnviar ? btnEnviar.innerHTML : '';
+  if (btnEnviar) {
+    btnEnviar.disabled = true;
+    btnEnviar.innerHTML = `<i class="fa-solid fa-spinner fa-spin text-xs"></i> <span>Registrando solicitud...</span>`;
   }
 
   clearTimeout(timerAbandonoLead);
@@ -2416,169 +2599,93 @@ function enviarPedidoWhatsApp() {
   guardarDatosCliente();
   actualizarUIHeaderCuenta();
 
-  const codigoPedido = generarCodigoPedido();
-  const subtotalUSD = carrito.reduce((acc, i) => acc + (i.precioUSD * i.cantidad), 0);
-  const descuentoUSD = (cuponAplicado && subtotalUSD >= cuponAplicado.minCompraUSD) ? cuponAplicado.descuentoUSD : 0;
-  const totalUSD = Math.max(0, subtotalUSD - descuentoUSD) + (subtotalUSD > 0 ? costoEnvioAdicional : 0);
-  const tasaSegura = tasaBCV > 0 ? tasaBCV : 0;
-  const totalBS = tasaSegura > 0
-    ? (totalUSD * tasaSegura).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-    : 'Consultar';
+  try {
+    const resp = await fetch(API_ENDPOINTS.ORDERS, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({
+        action: 'create',
+        request_id: pendingOrderRequestId,
+        cliente,
+        telefono,
+        metodo_pago: metodo,
+        referencia: ref,
+        agencia_envio: agencia,
+        direccion,
+        fecha_encargo: fechaEncargo,
+        plan_encargo: planEncargo,
+        cupon: cuponAplicado ? cuponAplicado.codigo : '',
+        items: carrito.map(i => ({
+          id: i.id,
+          nombre: i.esExterno ? i.nombre : undefined,
+          cantidad: i.cantidad,
+          modalidad: i.esExterno ? 'Encargo' : i.modalidad,
+          tallaSeleccionada: i.tallaSeleccionada || '',
+          esExterno: Boolean(i.esExterno)
+        }))
+      })
+    });
 
-  const itemsInmediatos = carrito.filter(i => i.modalidad !== 'Encargo');
-  const itemsEncargo = carrito.filter(i => i.modalidad === 'Encargo');
+    const payload = await resp.json();
 
-  trackEvent('begin_checkout', { currency: 'USD', value: totalUSD });
+    if (!resp.ok || !payload.ok || !payload.data?.codigo_pedido) {
+      mostrarToast(
+        payload?.message || 'No pudimos registrar tu solicitud. Revisa los datos e intenta nuevamente.',
+        'Solicitud no completada',
+        true
+      );
+      return;
+    }
 
-  // 1. REGISTRO AUTOMÁTICO EN HOJA "Registro_Ventas" (artículos de compra inmediata)
-  if (itemsInmediatos.length > 0) {
-    const subInm = itemsInmediatos.reduce((acc, i) => acc + (i.precioUSD * i.cantidad), 0);
-    const totInm = Math.max(0, subInm - descuentoUSD) + (subInm > 0 ? costoEnvioAdicional : 0);
-    const prodsInm = itemsInmediatos
-      .map(i => `${i.nombre}${i.tallaSeleccionada ? ' (' + i.tallaSeleccionada + ')' : ''} [x${i.cantidad}]`)
-      .join(' | ');
+    const orderData = payload.data;
+    trackEvent('begin_checkout', { currency: 'USD', value: Number(orderData.totals?.totalUSD || 0) });
 
-    enviarFormularioSheets({
-      tipo: "venta_confirmada",
-      codigo_pedido: codigoPedido,
+    // SOLO tras confirmación real del servidor limpiamos la bolsa y mostramos el recibo
+    vibrar();
+    carrito = [];
+    cuponAplicado = null;
+    pendingOrderRequestId = null;
+    const refInput = document.getElementById('referenciaPago');
+    if (refInput) refInput.value = '';
+    const cupInput = document.getElementById('inputCodigoCupon');
+    if (cupInput) cupInput.value = '';
+    document.getElementById('mensajeCuponEstado')?.classList.add('hidden');
+    guardarCarritoEnStorage();
+    actualizarCarritoUI();
+    toggleCarrito(false);
+
+    mostrarModalConfirmacionPedido(
+      orderData,
       cliente,
       telefono,
-      metodo_pago: metodo,
-      referencia: ref,
-      agencia_envio: agencia,
-      direccion: direccion || "No especificada",
-      cupon: descuentoUSD > 0 ? cuponAplicado.codigo : "",
-      descuento_usd: descuentoUSD.toFixed(2),
-      total_usd: totInm.toFixed(2),
-      total_bs: (totInm * tasaSegura).toFixed(2),
-      tasa_bcv: tasaSegura.toFixed(2),
-      productos: prodsInm,
-      vendedor: "WEB_DIRECTA"
-    });
+      agencia,
+      direccion,
+      metodo,
+      ref,
+      planEncargo,
+      fechaEncargo
+    );
+  } catch (err) {
+    mostrarToast(
+      'Error de conexión al registrar tu pedido. Tu bolsa sigue intacta; intenta de nuevo en unos segundos.',
+      'Sin conexión',
+      true
+    );
+  } finally {
+    enviandoPedido = false;
+    if (btnEnviar) {
+      btnEnviar.disabled = false;
+      btnEnviar.innerHTML = textoOrigBtn;
+    }
   }
-
-  // 2. REGISTRO AUTOMÁTICO EN HOJA "Encargos_Web" (artículos por encargo / encargos especiales)
-  if (itemsEncargo.length > 0) {
-    const totEnc = itemsEncargo.reduce((acc, i) => acc + (i.precioUSD * i.cantidad), 0);
-    const abono = planEncargo.includes('2 Partes') ? (totEnc * 0.5).toFixed(2) : totEnc.toFixed(2);
-    const saldo = planEncargo.includes('2 Partes') ? (totEnc * 0.5).toFixed(2) : '0.00';
-    const prodsEnc = itemsEncargo
-      .map(i => `${i.nombre}${i.tallaSeleccionada ? ' (' + i.tallaSeleccionada + ')' : ''} [x${i.cantidad}]`)
-      .join(' | ');
-
-    enviarFormularioSheets({
-      tipo: "encargo_pedido",
-      codigo_pedido: codigoPedido,
-      cliente,
-      telefono,
-      producto: prodsEnc,
-      fechaTentativa: fechaEncargo || 'Sin fecha definida',
-      planPago: planEncargo,
-      totalEncargoUSD: totEnc > 0 ? totEnc.toFixed(2) : 'Por cotizar',
-      abonoInicialUSD: abono,
-      saldoPendiente: saldo,
-      metodo_pago: metodo,
-      referencia: ref,
-      agencia_envio: agencia,
-      direccion: direccion || "No especificada"
-    });
-  }
-
-  // Guardar recibo instantáneo en el historial local del cliente (visible de inmediato en "Mi Cuenta")
-  const resumenTodos = carrito
-    .map(i => `${i.nombre}${i.tallaSeleccionada ? ' (' + i.tallaSeleccionada + ')' : ''} [x${i.cantidad}]`)
-    .join(' · ');
-  const hoyFmt = new Date().toLocaleDateString('es-VE', { day: '2-digit', month: '2-digit', year: 'numeric' });
-  guardarPedidoLocal(telefono, {
-    codigo: codigoPedido,
-    fecha: hoyFmt,
-    productos: resumenTodos,
-    totalUSD: totalUSD.toFixed(2),
-    agencia,
-    metodoPago: metodo,
-    estado: itemsEncargo.length > 0 && itemsInmediatos.length === 0 ? 'Encargo Recibido' : 'Pedido Recibido',
-    guia: 'Pendiente',
-    puntos: Math.floor(totalUSD),
-    esLocal: true,
-    ts: Date.now()
-  });
-
-  let mensaje = `*¡Hola Maviko! Quiero confirmar este pedido:*\n\n`;
-  mensaje += `🔖 *Código:* ${codigoPedido}\n`;
-  mensaje += `👤 *Cliente:* ${cliente}\n`;
-  mensaje += `📱 *Teléfono:* ${telefono}\n`;
-  mensaje += `🚚 *Entrega:* ${agencia}\n`;
-  if (direccion) mensaje += `📍 *Destino:* ${direccion}\n`;
-  mensaje += `💳 *Pago:* ${metodo}\n`;
-  if (ref) mensaje += `🔢 *Referencia:* ${ref}\n`;
-
-  if (itemsEncargo.length > 0) {
-    mensaje += `📦 *Plan Encargo:* ${planEncargo}${fechaEncargo ? ' · Fecha: ' + fechaEncargo : ''}\n`;
-  }
-
-  mensaje += `\n📦 *Artículos:*\n`;
-  carrito.forEach(i => {
-    const etiquetaMod = i.modalidad === 'Encargo' ? ' (Encargo)' : '';
-    const precioTxt = i.esExterno ? 'Por cotizar' : `$${(i.precioUSD * i.cantidad).toFixed(2)}`;
-    mensaje += `• ${i.nombre}${i.tallaSeleccionada ? ' (' + i.tallaSeleccionada + ')' : ''}${etiquetaMod} [x${i.cantidad}] - ${precioTxt}\n`;
-  });
-
-  if (descuentoUSD > 0) mensaje += `\n🎟️ *Cupón (${cuponAplicado.codigo}):* -$${descuentoUSD.toFixed(2)}`;
-  if (costoEnvioAdicional > 0) mensaje += `\n🚚 *Envío:* +$${costoEnvioAdicional.toFixed(2)}`;
-  mensaje += `\n💵 *Total USD:* $${totalUSD.toFixed(2)}`;
-  if (tasaSegura > 0) {
-    mensaje += `\n🇻🇪 *Total Bs. (Tasa BCV ${tasaSegura.toFixed(2)}):* ${totalBS} Bs.\n\n`;
-  } else {
-    mensaje += `\n\n`;
-  }
-  mensaje += `⚠️ *Confirmo disponibilidad y tiempo de entrega antes de transferir.*`;
-
-  vibrar();
-  carrito = [];
-  cuponAplicado = null;
-  document.getElementById('mensajeCuponEstado')?.classList.add('hidden');
-  guardarCarritoEnStorage();
-  actualizarCarritoUI();
-  toggleCarrito(false);
-
-  window.open(`https://wa.me/${NUMERO_WHATSAPP}?text=${encodeURIComponent(mensaje)}`, '_blank');
 }
 
-// ======================== MI CUENTA, SEGUIMIENTO DE PEDIDOS, PUNTOS Y CLUB VIP ========================
+// ======================== MI CUENTA (AUTENTICACIÓN OTP EN SERVIDOR), PUNTOS Y CLUB VIP ========================
 
 function normalizarTelefonoConsulta(tel) {
   const soloDigitos = String(tel || '').replace(/\D/g, '');
-  const sinPais = soloDigitos.length > 10 && soloDigitos.startsWith('58') ? soloDigitos.slice(2) : soloDigitos;
+  const sinPais = soloDigitos.length >= 12 && soloDigitos.startsWith('58') ? soloDigitos.slice(2) : soloDigitos;
   return sinPais.replace(/^0+/, '') || soloDigitos;
-}
-
-function generarCodigoPedido() {
-  const ahora = new Date();
-  const mm = String(ahora.getMonth() + 1).padStart(2, '0');
-  const dd = String(ahora.getDate()).padStart(2, '0');
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let suf = '';
-  for (let i = 0; i < 4; i++) suf += chars[Math.floor(Math.random() * chars.length)];
-  return `MVK-${mm}${dd}-${suf}`;
-}
-
-function leerPedidosLocales(tel) {
-  const clave = normalizarTelefonoConsulta(tel);
-  if (!clave) return [];
-  const mapa = leerJSONStorage(STORAGE_KEYS.HISTORIAL_LOCAL, {});
-  return Array.isArray(mapa[clave]) ? mapa[clave] : [];
-}
-
-function guardarPedidoLocal(tel, pedidoObj) {
-  try {
-    const clave = normalizarTelefonoConsulta(tel);
-    if (!clave) return;
-    const mapa = leerJSONStorage(STORAGE_KEYS.HISTORIAL_LOCAL, {});
-    const lista = Array.isArray(mapa[clave]) ? mapa[clave] : [];
-    lista.unshift(pedidoObj);
-    mapa[clave] = lista.slice(0, 25);
-    localStorage.setItem(STORAGE_KEYS.HISTORIAL_LOCAL, JSON.stringify(mapa));
-  } catch (e) {}
 }
 
 function actualizarUIHeaderCuenta() {
@@ -2586,10 +2693,8 @@ function actualizarUIHeaderCuenta() {
   if (!label) return;
   const datos = leerJSONStorage(STORAGE_KEYS.CLIENTE, null);
   const primerNombre = (datos?.nombre || '').trim().split(/\s+/)[0];
-  if (datos?.telefono && primerNombre) {
+  if (sesionVerificada && primerNombre) {
     label.innerHTML = `<span class="hidden sm:inline">Hola, ${escapeHTML(primerNombre)}</span><span class="sm:hidden">Mi Cuenta</span>`;
-  } else if (datos?.telefono) {
-    label.innerHTML = `<span class="hidden sm:inline">Mi Cuenta · Pedidos</span><span class="sm:hidden">Mi Cuenta</span>`;
   } else {
     label.innerHTML = `<span class="hidden sm:inline">Mi Cuenta · Pedidos</span><span class="sm:hidden">Mi Cuenta</span>`;
   }
@@ -2602,7 +2707,7 @@ function sincronizarVistaPerfilCuenta() {
     if (el && val !== undefined) el.value = val || '';
   };
   setVal('perfilNombre', datos.nombre);
-  setVal('perfilTelefono', datos.telefono);
+  setVal('perfilTelefono', telefonoSesionVerificada || datos.telefono);
   setVal('perfilDireccion', datos.direccion);
   if (datos.agencia) setVal('perfilAgencia', datos.agencia);
   if (datos.metodoPago) setVal('perfilMetodoPago', datos.metodoPago);
@@ -2612,7 +2717,7 @@ function sincronizarVistaPerfilCuenta() {
   const avatarEl = document.getElementById('avatarCuentaInicial');
   const nombreMostrado = (datos.nombre || '').trim() || 'Cliente Maviko';
   if (nombreEl) nombreEl.textContent = nombreMostrado;
-  if (telEl) telEl.textContent = datos.telefono || '';
+  if (telEl) telEl.textContent = telefonoSesionVerificada || datos.telefono || '';
   if (avatarEl) avatarEl.textContent = nombreMostrado.charAt(0).toUpperCase() || 'M';
 }
 
@@ -2625,39 +2730,182 @@ function guardarPerfilCuenta() {
   const direccion = (document.getElementById('perfilDireccion')?.value || '').trim();
 
   if (!telefono) {
-    mostrarToast('Ingresa tu número de WhatsApp para guardar tu perfil.', 'WhatsApp requerido', true);
+    mostrarToast('Ingresa tu número de WhatsApp para guardar tus preferencias.', 'WhatsApp requerido', true);
     return;
   }
 
   try {
-    localStorage.setItem(STORAGE_KEYS.CLIENTE, JSON.stringify({ nombre, telefono, agencia, metodoPago, direccion }));
+    localStorage.setItem(STORAGE_KEYS.CLIENTE, JSON.stringify({
+      nombre,
+      telefono,
+      agencia,
+      metodoPago,
+      direccion,
+      savedAt: Date.now()
+    }));
   } catch (e) {}
 
   cargarDatosClienteGuardados();
   actualizarUIHeaderCuenta();
   sincronizarVistaPerfilCuenta();
-  const inputCons = document.getElementById('inputTelefonoConsulta');
-  if (inputCons) inputCons.value = telefono;
-  mostrarToast('Tus datos quedaron guardados para agilizar tus próximas compras.', 'Perfil actualizado', true);
-  consultarPedidosCliente(true);
+  mostrarToast('Tus preferencias locales quedaron guardadas por 7 días.', 'Perfil actualizado', true);
 }
 
-function cerrarSesionCuenta() {
+async function cerrarSesionCuenta() {
   vibrar();
-  const datos = leerJSONStorage(STORAGE_KEYS.CLIENTE, {}) || {};
   try {
-    localStorage.setItem(STORAGE_KEYS.CLIENTE, JSON.stringify({ ...datos, telefono: '' }));
+    await fetch(API_ENDPOINTS.ACCOUNT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'logout' })
+    });
   } catch (e) {}
-  const inputCons = document.getElementById('inputTelefonoConsulta');
-  if (inputCons) inputCons.value = '';
-  const telCheckout = document.getElementById('telefonoCliente');
-  if (telCheckout) telCheckout.value = '';
-  const telPerfil = document.getElementById('perfilTelefono');
-  if (telPerfil) telPerfil.value = '';
+
+  sesionVerificada = false;
+  telefonoSesionVerificada = '';
+  cuponAplicado = null;
+
+  // Eliminar TODOS los datos personales locales al cerrar sesión (Sección 2.4)
+  try {
+    localStorage.removeItem(STORAGE_KEYS.CLIENTE);
+    localStorage.removeItem('maviko_pedidos_local_v1');
+    sessionStorage.removeItem('maviko_cupones_verificados');
+  } catch (e) {}
+
+  ['inputTelefonoConsulta', 'inputEmailConsulta', 'inputCodigoOTP', 'nombreCliente', 'telefonoCliente', 'direccionEnvio', 'referenciaPago', 'perfilNombre', 'perfilTelefono', 'perfilDireccion'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  });
+
+  reiniciarPasoOTP();
   cambiarTabCuenta('pedidos');
   document.getElementById('cuentaEstadoPanel')?.classList.add('hidden');
   document.getElementById('cuentaEstadoAcceso')?.classList.remove('hidden');
+  const pedidosBox = document.getElementById('resultadoPedidosLista');
+  const clubBox = document.getElementById('resultadoPedidosCliente');
+  if (pedidosBox) pedidosBox.innerHTML = '';
+  if (clubBox) clubBox.innerHTML = '';
   actualizarUIHeaderCuenta();
+  mostrarToast('Sesión cerrada y datos personales borrados de este dispositivo.', 'Sesión cerrada', true);
+}
+
+function reiniciarPasoOTP() {
+  document.getElementById('cuentaPasoSolicitarOTP')?.classList.remove('hidden');
+  document.getElementById('cuentaPasoVerificarOTP')?.classList.add('hidden');
+  document.getElementById('errorAccesoCuenta')?.classList.add('hidden');
+  const otpInput = document.getElementById('inputCodigoOTP');
+  if (otpInput) otpInput.value = '';
+}
+
+async function solicitarCodigoOTP() {
+  const tel = (document.getElementById('inputTelefonoConsulta')?.value || '').trim();
+  const email = (document.getElementById('inputEmailConsulta')?.value || '').trim();
+  const errEl = document.getElementById('errorAccesoCuenta');
+  const btn = document.getElementById('btnSolicitarOTP');
+
+  if (!tel || tel.replace(/\D/g, '').length < 10) {
+    if (errEl) {
+      errEl.textContent = 'Ingresa un número de WhatsApp válido (Ej: 04121234567).';
+      errEl.classList.remove('hidden');
+    }
+    return;
+  }
+
+  if (errEl) errEl.classList.add('hidden');
+  const origText = btn ? btn.textContent : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Enviando código...';
+  }
+
+  try {
+    const resp = await fetch(API_ENDPOINTS.ACCOUNT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ action: 'request_otp', telefono: tel, email })
+    });
+    const payload = await resp.json();
+
+    if (!resp.ok || !payload.ok) {
+      if (errEl) {
+        errEl.textContent = payload?.message || 'No pudimos enviar el código de verificación.';
+        errEl.classList.remove('hidden');
+      }
+      return;
+    }
+
+    const msgBox = document.getElementById('mensajeEstadoOTP');
+    if (msgBox) {
+      msgBox.textContent = payload.message || 'Código enviado. Ingresa los 6 dígitos para acceder.';
+    }
+    document.getElementById('cuentaPasoSolicitarOTP')?.classList.add('hidden');
+    document.getElementById('cuentaPasoVerificarOTP')?.classList.remove('hidden');
+    document.getElementById('inputCodigoOTP')?.focus();
+  } catch (e) {
+    if (errEl) {
+      errEl.textContent = 'Error de conexión solicitando el código. Intenta nuevamente.';
+      errEl.classList.remove('hidden');
+    }
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = origText;
+    }
+  }
+}
+
+async function verificarCodigoOTP() {
+  const tel = (document.getElementById('inputTelefonoConsulta')?.value || '').trim();
+  const codigo = (document.getElementById('inputCodigoOTP')?.value || '').replace(/\D/g, '');
+  const errEl = document.getElementById('errorAccesoCuenta');
+  const btn = document.getElementById('btnVerificarOTP');
+
+  if (codigo.length !== 6) {
+    if (errEl) {
+      errEl.textContent = 'Ingresa el código numérico de 6 dígitos.';
+      errEl.classList.remove('hidden');
+    }
+    return;
+  }
+
+  if (errEl) errEl.classList.add('hidden');
+  const origText = btn ? btn.textContent : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Verificando...';
+  }
+
+  try {
+    const resp = await fetch(API_ENDPOINTS.ACCOUNT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ action: 'verify_otp', telefono: tel, codigo })
+    });
+    const payload = await resp.json();
+
+    if (!resp.ok || !payload.ok || !payload.data?.authenticated) {
+      if (errEl) {
+        errEl.textContent = payload?.message || 'Código incorrecto o expirado.';
+        errEl.classList.remove('hidden');
+      }
+      return;
+    }
+
+    sesionVerificada = true;
+    telefonoSesionVerificada = payload.data.telefono || tel;
+    reiniciarPasoOTP();
+    await consultarPedidosCliente(false);
+  } catch (e) {
+    if (errEl) {
+      errEl.textContent = 'No se pudo verificar el código en este momento.';
+      errEl.classList.remove('hidden');
+    }
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = origText;
+    }
+  }
 }
 
 function cambiarTabCuenta(tab) {
@@ -2681,10 +2929,11 @@ function cambiarTabCuenta(tab) {
 
 function obtenerPasoEstado(estadoRaw) {
   const s = String(estadoRaw || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  if (s.includes('reembols')) return -2;
   if (s.includes('cancel') || s.includes('anulad')) return -1;
   if (s.includes('entreg') || s.includes('complet') || s.includes('finaliz')) return 4;
-  if (s.includes('envi') || s.includes('despach') || s.includes('camin') || s.includes('transit') || s.includes('guia')) return 3;
-  if (s.includes('confirm') || s.includes('pagad') || s.includes('verific') || s.includes('prepar') || s.includes('proces') || s.includes('abon')) return 2;
+  if (s.includes('envi') || s.includes('despach') || s.includes('camin') || s.includes('transit')) return 3;
+  if (s.includes('confirm') || s.includes('prepar')) return 2;
   return 1;
 }
 
@@ -2711,17 +2960,22 @@ function copiarTextoSimple(texto, btn) {
 
 function renderTarjetaPedido(p) {
   const paso = obtenerPasoEstado(p.estado);
-  const pasos = ['Recibido', 'Confirmado', 'En Camino', 'Entregado'];
+  const pasos = ['Solicitud', 'Confirmado', 'Enviado', 'Entregado'];
   const guiaLimpia = String(p.guia || '').trim();
   const tieneGuia = guiaLimpia && !/^pendiente$/i.test(guiaLimpia) && guiaLimpia !== '-';
   const rastreo = tieneGuia ? obtenerUrlRastreo(guiaLimpia, p.agencia || p.productos) : null;
   const codigoVisible = p.codigo ? `<span class="font-mono text-[10px] font-semibold bg-[#F2EFE9] text-[#141413] px-2 py-0.5 rounded-full border border-[#E8E3DC]">${escapeHTML(p.codigo)}</span>` : '';
-  const msgWa = `¡Hola Maviko! Consulto el estado de mi pedido${p.codigo ? ' ' + p.codigo : ''} (${p.fecha || 'reciente'}): ${p.productos || ''}`;
+  const estadoTexto = String(p.estado || 'Pendiente de pago');
+  const msgWa = `¡Hola Maviko! Consulto el estado de mi pedido${p.codigo ? ' ' + p.codigo : ''} (${p.fecha || 'reciente'}).`;
 
-  const timelineHTML = paso === -1
-    ? `<div class="bg-[#FAF8F5] border border-[#E8E3DC] rounded-xl px-3 py-2 text-[11px] text-[#6B665E]">Estado: <strong class="text-[#B8532A]">Cancelado</strong></div>`
+  const timelineHTML = paso < 0
+    ? `<div class="bg-[#FAF8F5] border border-[#E8E3DC] rounded-xl px-3 py-2 text-[11px] text-[#6B665E]">Estado: <strong class="text-[#B8532A]">${escapeHTML(estadoTexto)}</strong></div>`
     : `
       <div class="pt-1 space-y-1.5">
+        <div class="flex items-center justify-between text-[10px]">
+          <span class="text-[#6B665E]">Estado oficial:</span>
+          <span class="font-semibold text-[#B8532A]">${escapeHTML(estadoTexto)}</span>
+        </div>
         <div class="grid grid-cols-4 gap-1">
           ${pasos.map((lbl, idx) => {
             const num = idx + 1;
@@ -2759,7 +3013,7 @@ function renderTarjetaPedido(p) {
         <div class="flex items-center gap-1.5 min-w-0">
           <span class="text-[#6B665E]">Guía:</span>
           <strong class="font-mono text-[#141413] truncate">${escapeHTML(tieneGuia ? guiaLimpia : 'Por asignar')}</strong>
-          ${tieneGuia ? `<button type="button" onclick="copiarTextoSimple('${escapeHTML(guiaLimpia)}', this)" class="bg-[#FAF8F5] hover:border-[#141413] text-[#141413] border border-[#E8E3DC] px-2 py-0.5 rounded-full text-[10px] font-medium cursor-pointer flex items-center gap-1"><i class="fa-regular fa-copy text-[9px] text-[#B8532A]"></i> <span>Copiar</span></button>` : ''}
+          ${tieneGuia ? `<button type="button" data-action="copiar-guia" data-guia="${escapeHTML(guiaLimpia)}" class="bg-[#FAF8F5] hover:border-[#141413] text-[#141413] border border-[#E8E3DC] px-2 py-0.5 rounded-full text-[10px] font-medium cursor-pointer flex items-center gap-1"><i class="fa-regular fa-copy text-[9px] text-[#B8532A]"></i> <span>Copiar</span></button>` : ''}
         </div>
         <div class="flex items-center gap-1.5">
           ${rastreo ? `<a href="${rastreo.url}" target="_blank" rel="noopener noreferrer" class="bg-[#FAF8F5] hover:border-[#141413] text-[#141413] border border-[#E8E3DC] px-2.5 py-1 rounded-full text-[10px] font-medium transition-colors">${rastreo.label}</a>` : ''}
@@ -2773,54 +3027,52 @@ function renderTarjetaPedido(p) {
 }
 
 async function consultarPedidosCliente(silencioso = false) {
-  const inputEl = document.getElementById('inputTelefonoConsulta');
-  const datosGuardados = leerJSONStorage(STORAGE_KEYS.CLIENTE, {}) || {};
-  const tel = (inputEl?.value || datosGuardados.telefono || '').trim();
-  const errEl = document.getElementById('errorAccesoCuenta');
   const clubBox = document.getElementById('resultadoPedidosCliente');
   const pedidosBox = document.getElementById('resultadoPedidosLista');
-
-  if (!tel || tel.replace(/\D/g, '').length < 7) {
-    if (errEl) {
-      errEl.textContent = 'Por favor ingresa un número de WhatsApp válido (Ej: 04121234567).';
-      errEl.classList.remove('hidden');
-    }
-    return;
-  }
-
-  if (errEl) errEl.classList.add('hidden');
-
-  // Guardar sesión de teléfono automáticamente para acceso sin contraseña
-  try {
-    if (datosGuardados.telefono !== tel) {
-      localStorage.setItem(STORAGE_KEYS.CLIENTE, JSON.stringify({ ...datosGuardados, telefono: tel }));
-      const telCheckout = document.getElementById('telefonoCliente');
-      if (telCheckout && !telCheckout.value) telCheckout.value = tel;
-    }
-  } catch (e) {}
-
   const panelEl = document.getElementById('cuentaEstadoPanel');
-  const estabaOculto = panelEl?.classList.contains('hidden');
-  actualizarUIHeaderCuenta();
-  sincronizarVistaPerfilCuenta();
-  document.getElementById('cuentaEstadoAcceso')?.classList.add('hidden');
-  panelEl?.classList.remove('hidden');
-  if (estabaOculto) cambiarTabCuenta('pedidos');
+  const accesoEl = document.getElementById('cuentaEstadoAcceso');
 
-  const locales = leerPedidosLocales(tel);
-  if (pedidosBox && !silencioso) {
+  if (pedidosBox && !silencioso && sesionVerificada) {
     pedidosBox.innerHTML = `<div class="bg-white border border-[#E8E3DC] rounded-2xl p-4 text-center text-[#6B665E]"><i class="fa-solid fa-spinner fa-spin text-[#B8532A] mr-1.5"></i> Sincronizando tus pedidos...</div>`;
   }
-  if (clubBox && !silencioso) {
-    clubBox.innerHTML = `<div class="bg-white border border-[#E8E3DC] rounded-2xl p-4 text-center text-[#6B665E]"><i class="fa-solid fa-spinner fa-spin text-[#B8532A] mr-1.5"></i> Consultando tus puntos...</div>`;
+  if (clubBox && !silencioso && sesionVerificada) {
+    clubBox.innerHTML = `<div class="bg-white border border-[#E8E3DC] rounded-2xl p-4 text-center text-[#6B665E]"><i class="fa-solid fa-spinner fa-spin text-[#B8532A] mr-1.5"></i> Consultando tus puntos confirmados...</div>`;
   }
 
-  const telConsulta = normalizarTelefonoConsulta(tel);
   try {
-    const resp = await fetch(`${WEBHOOK_APPSCRIPT_URL}?telefono=${encodeURIComponent(telConsulta)}`);
-    const data = await resp.json();
-    const puntos = parseInt(data.puntosTotales || 0, 10);
+    // La autenticación se valida estrictamente en el servidor mediante cookie HttpOnly
+    const resp = await fetch(API_ENDPOINTS.ACCOUNT, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      cache: 'no-store'
+    });
 
+    if (resp.status === 401 || resp.status === 403) {
+      sesionVerificada = false;
+      telefonoSesionVerificada = '';
+      actualizarUIHeaderCuenta();
+      panelEl?.classList.add('hidden');
+      accesoEl?.classList.remove('hidden');
+      return;
+    }
+
+    const payload = await resp.json();
+    if (!resp.ok || !payload.ok || !payload.data) {
+      throw new Error(payload?.message || 'Error consultando la cuenta');
+    }
+
+    const data = payload.data;
+    sesionVerificada = true;
+    telefonoSesionVerificada = data.telefono || telefonoSesionVerificada;
+
+    const estabaOculto = panelEl?.classList.contains('hidden');
+    actualizarUIHeaderCuenta();
+    sincronizarVistaPerfilCuenta();
+    accesoEl?.classList.add('hidden');
+    panelEl?.classList.remove('hidden');
+    if (estabaOculto) cambiarTabCuenta('pedidos');
+
+    const puntos = parseInt(data.puntosTotales || 0, 10);
     let meta = 50;
     let premioTexto = "Cupón de $3 USD (compra mín. $25)";
     if (puntos >= 50 && puntos < 100) {
@@ -2837,7 +3089,7 @@ async function consultarPedidosCliente(silencioso = false) {
     let htmlClub = `
       <div class="bg-white p-4 rounded-2xl border border-[#E8E3DC] space-y-2.5">
         <div class="flex justify-between items-center">
-          <span class="text-[#6B665E] font-medium">Saldo Maviko Club:</span>
+          <span class="text-[#6B665E] font-medium">Saldo Maviko Club (Confirmado):</span>
           <span class="text-lg font-semibold text-[#B8532A]">${puntos} Puntos</span>
         </div>
         <div class="w-full bg-[#F2EFE9] h-2 rounded-full overflow-hidden">
@@ -2849,7 +3101,7 @@ async function consultarPedidosCliente(silencioso = false) {
       </div>
     `;
 
-    const verificados = [];
+    // Solo mostrar cupones reales emitidos por el servidor (nunca generar códigos predecibles en JS)
     const cupones = Array.isArray(data.cupones) ? data.cupones : [];
     if (cupones.length > 0) {
       htmlClub += `<div class="space-y-1.5"><p class="font-semibold text-[#141413]">Tus Cupones Activos:</p>`;
@@ -2857,63 +3109,35 @@ async function consultarPedidosCliente(silencioso = false) {
         const codigo = String(c.codigo || '').trim().toUpperCase();
         const desc = parseFloat(c.descuentoUSD || 0);
         const min = parseFloat(c.minCompraUSD || 0);
-        verificados.push({ codigo, descuentoUSD: desc, minCompraUSD: min });
+        const venceTxt = c.vence ? ` · Vence ${escapeHTML(c.vence)}` : '';
         htmlClub += `
-          <div class="bg-white border border-[#E8E3DC] p-3 rounded-xl flex justify-between items-center">
+          <div class="bg-white border border-[#E8E3DC] p-3 rounded-xl flex justify-between items-center gap-2">
             <div>
               <p class="font-mono font-semibold text-[#141413] text-xs">${escapeHTML(codigo)}</p>
-              <p class="text-[10px] text-[#B8532A]">Descuento: -$${desc} USD (Mín. $${min})</p>
+              <p class="text-[10px] text-[#B8532A]">Descuento: -$${desc.toFixed(2)} USD (Mín. $${min.toFixed(2)})${venceTxt}</p>
             </div>
-            <button onclick="aplicarCuponDesdeModal('${escapeHTML(codigo)}', ${desc}, ${min})" class="bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium px-3 py-1.5 rounded-full text-[10px] cursor-pointer">
+            <button type="button" data-action="aplicar-cupon" data-codigo="${escapeHTML(codigo)}" data-descuento="${desc}" data-min="${min}" class="bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium px-3 py-1.5 rounded-full text-[10px] cursor-pointer shrink-0">
               Aplicar
             </button>
           </div>
         `;
       });
       htmlClub += `</div>`;
-    } else if (puntos >= 50) {
-      const descElegible = puntos >= 200 ? 20 : (puntos >= 100 ? 8 : 3);
-      const minElegible = puntos >= 200 ? 80 : (puntos >= 100 ? 50 : 25);
-      const telDigitos = tel.replace(/\D/g, '');
-      const codAuto = `MAVIKO${descElegible}-${telDigitos.slice(-4)}`;
-      verificados.push({ codigo: codAuto, descuentoUSD: descElegible, minCompraUSD: minElegible });
-      htmlClub += `
-        <div class="bg-white border border-[#E8E3DC] p-3 rounded-xl flex justify-between items-center">
-          <div>
-            <p class="font-mono font-semibold text-[#141413] text-xs">${escapeHTML(codAuto)}</p>
-            <p class="text-[10px] text-[#B8532A]">Beneficio desbloqueado: -$${descElegible} USD (Mín. $${minElegible})</p>
-          </div>
-          <button onclick="aplicarCuponDesdeModal('${escapeHTML(codAuto)}', ${descElegible}, ${minElegible})" class="bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium px-3 py-1.5 rounded-full text-[10px] cursor-pointer">
-            Usar ahora
-          </button>
-        </div>
-      `;
     } else {
       htmlClub += `
         <div class="bg-[#F2EFE9] border border-[#E8E3DC] p-3.5 rounded-2xl text-[11px] text-[#6B665E] space-y-1">
-          <p class="font-semibold text-[#141413]">¿Cómo acumular puntos?</p>
-          <p>Ganas <strong>1 punto por cada $1 USD</strong> en compras confirmadas. Al llegar a 50, 100 o 200 puntos desbloqueas cupones de $3, $8 y $20 USD.</p>
+          <p class="font-semibold text-[#141413]">¿Cómo acumular puntos y cupones?</p>
+          <p>Ganas <strong>1 punto por cada $1 USD</strong> en compras con pago confirmado. Al alcanzar 50, 100 o 200 puntos, nuestro equipo emite tu cupón oficial de $3, $8 o $20 USD aquí.</p>
         </div>
       `;
     }
 
-    if (verificados.length > 0) {
-      guardarCuponesVerificados(verificados);
-    }
     if (clubBox) clubBox.innerHTML = htmlClub;
 
-    // Combinar pedidos confirmados en la nube + recibos locales recién creados (sin duplicar)
     const nube = Array.isArray(data.pedidos) ? data.pedidos : [];
-    const textosNube = nube.map(n => `${n.fecha || ''} ${n.productos || ''}`.toLowerCase());
-    const localesPendientes = locales.filter(loc => {
-      const claveProd = String(loc.productos || '').slice(0, 18).toLowerCase();
-      return !textosNube.some(tn => claveProd && tn.includes(claveProd));
-    });
-    const todosLosPedidos = [...localesPendientes, ...nube];
-
     if (pedidosBox) {
-      if (todosLosPedidos.length > 0) {
-        pedidosBox.innerHTML = todosLosPedidos.map(renderTarjetaPedido).join('');
+      if (nube.length > 0) {
+        pedidosBox.innerHTML = nube.map(renderTarjetaPedido).join('');
       } else {
         pedidosBox.innerHTML = `
           <div class="bg-white border border-[#E8E3DC] rounded-2xl p-6 text-center space-y-2.5">
@@ -2921,7 +3145,7 @@ async function consultarPedidosCliente(silencioso = false) {
               <i class="fa-solid fa-box-open text-base"></i>
             </div>
             <p class="font-semibold text-[#141413]">Aún no tienes pedidos registrados</p>
-            <p class="text-[11px] text-[#6B665E]">Cuando confirmes tu primera compra, aquí verás tu código de pedido, estado paso a paso y guía de envío.</p>
+            <p class="text-[11px] text-[#6B665E]">Cuando envíes tu primera solicitud de compra, aquí verás tu código oficial, estado real y guía de envío.</p>
             <button type="button" onclick="toggleModalPedidos(false)" class="bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] text-xs font-medium px-5 py-2 rounded-full cursor-pointer">
               Explorar colección
             </button>
@@ -2930,12 +3154,10 @@ async function consultarPedidosCliente(silencioso = false) {
       }
     }
   } catch (e) {
-    if (pedidosBox) {
-      pedidosBox.innerHTML = locales.length > 0
-        ? `<p class="text-[11px] text-[#B8532A] px-1">Mostrando tus pedidos guardados en este dispositivo (sin conexión al servidor):</p>${locales.map(renderTarjetaPedido).join('')}`
-        : `<p class="text-[#B8532A] bg-white p-4 rounded-2xl border border-[#E8E3DC]">Error al consultar el historial. Intenta nuevamente.</p>`;
+    if (pedidosBox && sesionVerificada) {
+      pedidosBox.innerHTML = `<p class="text-[#B8532A] bg-white p-4 rounded-2xl border border-[#E8E3DC]">Error al consultar el historial. Intenta nuevamente.</p>`;
     }
-    if (clubBox) {
+    if (clubBox && sesionVerificada) {
       clubBox.innerHTML = `<p class="text-[#B8532A] bg-white p-4 rounded-2xl border border-[#E8E3DC]">No pudimos sincronizar tus puntos ahora. Intenta de nuevo.</p>`;
     }
   }
@@ -2947,11 +3169,12 @@ function aplicarCuponDesdeModal(codigo, descuentoUSD, minCompraUSD) {
     descuentoUSD: parseFloat(descuentoUSD),
     minCompraUSD: parseFloat(minCompraUSD)
   };
-  document.getElementById('inputCodigoCupon').value = cuponAplicado.codigo;
+  const inputCupon = document.getElementById('inputCodigoCupon');
+  if (inputCupon) inputCupon.value = cuponAplicado.codigo;
   toggleModalPedidos(false);
   toggleCarrito(true);
   actualizarCarritoUI();
-  mostrarToast(`Cupón ${cuponAplicado.codigo} (-$${descuentoUSD} USD) listo para aplicar`, "¡Cupón Activado!", true);
+  mostrarToast(`Cupón ${cuponAplicado.codigo} (-$${Number(descuentoUSD).toFixed(2)} USD) seleccionado. Se validará al enviar tu pedido.`, "Cupón seleccionado", true);
 }
 
 async function validarYAplicarCupon() {
@@ -2960,24 +3183,11 @@ async function validarYAplicarCupon() {
   const btn = document.getElementById('btnAplicarCupon');
   if (!code) return;
 
-  // 1. Verificar si ya fue confirmado desde "Mis Puntos y Cupones" en esta sesión
-  const verificados = leerCuponesVerificados();
-  const encontradoLocal = verificados.find(c => c.codigo === code);
-  if (encontradoLocal) {
-    cuponAplicado = encontradoLocal;
-    msgEl.className = "text-[11px] font-semibold text-[#141413]";
-    msgEl.innerText = `✓ Cupón ${code} verificado (-$${encontradoLocal.descuentoUSD} USD en compras desde $${encontradoLocal.minCompraUSD}).`;
-    msgEl.classList.remove('hidden');
-    actualizarCarritoUI();
-    return;
-  }
-
-  // 2. Validar contra el saldo real del cliente en Apps Script usando su WhatsApp
-  const tel = (document.getElementById('telefonoCliente')?.value || document.getElementById('inputTelefonoConsulta')?.value || '').trim();
-  if (!tel) {
+  const tel = (document.getElementById('telefonoCliente')?.value || telefonoSesionVerificada || '').trim();
+  if (!tel && !sesionVerificada) {
     cuponAplicado = null;
     msgEl.className = "text-[11px] font-semibold text-[#B8532A]";
-    msgEl.innerText = "Ingresa primero tu número de WhatsApp arriba (o consulta en 'Mi Cuenta') para validar tu cupón.";
+    msgEl.innerText = "Ingresa primero tu número de WhatsApp arriba (o inicia sesión en 'Mi Cuenta') para validar tu cupón.";
     msgEl.classList.remove('hidden');
     actualizarCarritoUI();
     return;
@@ -2988,47 +3198,35 @@ async function validarYAplicarCupon() {
     btn.innerText = "...";
   }
   msgEl.className = "text-[11px] font-medium text-[#6B665E]";
-  msgEl.innerText = "Verificando cupón con Maviko Club...";
+  msgEl.innerText = "Validando cupón en el servidor...";
   msgEl.classList.remove('hidden');
 
   try {
-    const telConsulta = normalizarTelefonoConsulta(tel);
-    const resp = await fetch(`${WEBHOOK_APPSCRIPT_URL}?telefono=${encodeURIComponent(telConsulta)}`);
-    const data = await resp.json();
-    const puntos = parseInt(data.puntosTotales || 0, 10);
-    const cuponesServidor = Array.isArray(data.cupones) ? data.cupones : [];
-
-    // Buscar coincidencia exacta en cupones del servidor
-    const matchServidor = cuponesServidor.find(c => String(c.codigo || '').trim().toUpperCase() === code);
-    if (matchServidor) {
-      cuponAplicado = {
+    const subtotalUSD = carrito.reduce((acc, i) => acc + (i.precioUSD * i.cantidad), 0);
+    const resp = await fetch(API_ENDPOINTS.COUPONS, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({
         codigo: code,
-        descuentoUSD: parseFloat(matchServidor.descuentoUSD),
-        minCompraUSD: parseFloat(matchServidor.minCompraUSD)
-      };
-      guardarCuponesVerificados([...verificados, cuponAplicado]);
+        telefono: tel,
+        subtotal_usd: subtotalUSD
+      })
+    });
+    const payload = await resp.json();
+
+    if (!resp.ok || !payload.ok || !payload.data) {
+      cuponAplicado = null;
+      msgEl.className = "text-[11px] font-semibold text-[#B8532A]";
+      msgEl.innerText = payload?.message || "Cupón inválido, vencido o no disponible para este número.";
       actualizarCarritoUI();
       return;
     }
 
-    // Verificar cupón automático basado en puntos reales y últimos 4 dígitos del teléfono
-    const match = code.match(/^MAVIKO(3|8|20)-([0-9]{4})$/);
-    const telDigitos = tel.replace(/\D/g, '');
-    if (match && telDigitos.endsWith(match[2])) {
-      const desc = parseInt(match[1], 10);
-      const ptsRequeridos = desc === 20 ? 200 : (desc === 8 ? 100 : 50);
-      const min = desc === 20 ? 80 : (desc === 8 ? 50 : 25);
-      if (puntos >= ptsRequeridos) {
-        cuponAplicado = { codigo: code, descuentoUSD: desc, minCompraUSD: min };
-        guardarCuponesVerificados([...verificados, cuponAplicado]);
-        actualizarCarritoUI();
-        return;
-      }
-    }
-
-    cuponAplicado = null;
-    msgEl.className = "text-[11px] font-semibold text-[#B8532A]";
-    msgEl.innerText = "Cupón inválido o no disponible para este número. Revisa tus premios en 'Mi Cuenta'.";
+    cuponAplicado = {
+      codigo: String(payload.data.codigo).toUpperCase(),
+      descuentoUSD: Number(payload.data.descuentoUSD || 0),
+      minCompraUSD: Number(payload.data.minCompraUSD || 0)
+    };
     actualizarCarritoUI();
   } catch (e) {
     cuponAplicado = null;
@@ -3046,72 +3244,100 @@ async function validarYAplicarCupon() {
 async function registrarSuscriptorVIP() {
   const nombre = document.getElementById('vipNombre').value.trim();
   const telefono = document.getElementById('vipTelefono').value.trim();
+  const email = (document.getElementById('vipEmail')?.value || '').trim();
   const interes = document.getElementById('vipInteres').value;
+  const consentimiento = Boolean(document.getElementById('vipConsentimiento')?.checked);
+  const btn = document.getElementById('btnRegistrarVIP');
 
   if (!nombre || !telefono) {
     mostrarToast('Completa tu nombre y número de WhatsApp para unirte al Club VIP.', 'Datos requeridos', true);
     (!nombre ? document.getElementById('vipNombre') : document.getElementById('vipTelefono'))?.focus();
     return;
   }
+  if (!consentimiento) {
+    mostrarToast('Debes marcar la casilla de autorización para unirte al Club VIP.', 'Consentimiento requerido', true);
+    document.getElementById('vipConsentimiento')?.focus();
+    return;
+  }
 
-  trackEvent('sign_up', { method: 'Club VIP' });
+  const origText = btn ? btn.textContent : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Registrando...';
+  }
 
-  // Guardar perfil inmediatamente en el dispositivo para habilitar "Mi Cuenta" sin contraseña
-  const previo = leerJSONStorage(STORAGE_KEYS.CLIENTE, {}) || {};
   try {
-    localStorage.setItem(STORAGE_KEYS.CLIENTE, JSON.stringify({ ...previo, nombre, telefono }));
-  } catch (e) {}
-  cargarDatosClienteGuardados();
-  actualizarUIHeaderCuenta();
+    const resp = await fetch(API_ENDPOINTS.VIP, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({
+        nombre,
+        telefono,
+        email,
+        interes,
+        consentimiento_marketing: true
+      })
+    });
+    const payload = await resp.json();
 
-  fetch(WEBHOOK_APPSCRIPT_URL, {
-    method: 'POST',
-    mode: 'no-cors',
-    keepalive: true,
-    headers: { 'Content-Type': 'text/plain; charset=utf-8' },
-    body: JSON.stringify({ tipo: 'suscripcion_vip', nombre, telefono, interes })
-  }).catch(() => {});
+    if (!resp.ok || !payload.ok) {
+      mostrarToast(payload?.message || 'No pudimos completar tu suscripción VIP.', 'Error en registro', true);
+      return;
+    }
 
-  toggleClubVIP(false);
-  mostrarToast("Tu perfil quedó activo y sumaste +10 Puntos en Maviko Club.", "¡Bienvenido a MAVIKO!", true);
+    trackEvent('sign_up', { method: 'Club VIP' });
+    const previo = leerJSONStorage(STORAGE_KEYS.CLIENTE, {}) || {};
+    try {
+      localStorage.setItem(STORAGE_KEYS.CLIENTE, JSON.stringify({ ...previo, nombre, telefono, savedAt: Date.now() }));
+    } catch (e) {}
+    cargarDatosClienteGuardados();
+    toggleClubVIP(false);
+    mostrarToast(payload.message || 'Suscripción VIP confirmada.', 'MAVIKO Club', true);
+  } catch (e) {
+    mostrarToast('Sin conexión al servidor. Intenta registrarte en unos segundos.', 'Error de conexión', true);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = origText;
+    }
+  }
 }
 
 function enviarLeadAbandonadoSiAplica() {
   clearTimeout(timerAbandonoLead);
   if (carrito.length === 0) return;
 
+  // Regla 2.4: Solo registrar carrito abandonado cuando exista consentimiento explícito
+  const tieneConsentimiento = Boolean(document.getElementById('consentimientoAbandono')?.checked);
+  if (!tieneConsentimiento) return;
+
   const tel = (document.getElementById('telefonoCliente')?.value || '').trim();
   const telDigitos = tel.replace(/\D/g, '');
   if (telDigitos.length < 10) return;
 
   const nombre = (document.getElementById('nombreCliente')?.value || '').trim();
-  const subtotalUSD = carrito.reduce((acc, i) => acc + (i.precioUSD * i.cantidad), 0);
-  const totalBS = (subtotalUSD * (tasaBCV || 0)).toFixed(2);
   const prods = carrito.map(i => `${i.nombre} x${i.cantidad}`).join(', ');
   const firma = `${telDigitos}|${prods}`;
 
-  // Evitar duplicados en la misma sesión para el mismo teléfono y carrito
   if (firma === ultimoLeadEnviadoFirma) return;
   ultimoLeadEnviadoFirma = firma;
 
-  fetch(WEBHOOK_APPSCRIPT_URL, {
+  fetch(API_ENDPOINTS.ABANDONED_CART, {
     method: 'POST',
-    mode: 'no-cors',
     keepalive: true,
-    headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      tipo: 'lead_abandonado',
       nombre: nombre || 'Cliente Web',
       telefono: tel,
-      totalUSD: subtotalUSD.toFixed(2),
-      totalBS,
-      productos: prods
+      consentimiento_recordatorio: true,
+      items: carrito.map(i => ({ id: i.id, nombre: i.nombre, cantidad: i.cantidad }))
     })
   }).catch(() => {});
 }
 
 function programarCapturaAbandono() {
   clearTimeout(timerAbandonoLead);
+  if (!document.getElementById('consentimientoAbandono')?.checked) return;
   timerAbandonoLead = setTimeout(() => {
     enviarLeadAbandonadoSiAplica();
   }, 35000);
@@ -3119,9 +3345,15 @@ function programarCapturaAbandono() {
 
 // ======================== TOAST, MODALES Y PORTAPAPELES ========================
 
-function copiarDatosPagoMovil(btn) {
+async function copiarDatosPagoMovil(btn) {
   vibrar();
-  const texto = `Banco: ${DATOS_PAGO_MOVIL.banco}\nCédula: ${DATOS_PAGO_MOVIL.cedula}\nTeléfono: ${DATOS_PAGO_MOVIL.telefono}`;
+  const cfg = await cargarMetodosPago('checkout');
+  const pm = cfg?.pagoMovil;
+  if (!pm || !pm.disponible) {
+    mostrarToast('Los datos de Pago Móvil no están disponibles aún.', 'Información', true);
+    return;
+  }
+  const texto = `Banco: ${pm.banco}\nCédula: ${pm.cedula}\nTeléfono: ${pm.telefono}`;
   navigator.clipboard?.writeText(texto).then(() => {
     const textoOriginal = btn.innerHTML;
     btn.innerHTML = `<i class="fa-solid fa-check text-[#B8532A]"></i> <span class="text-[#B8532A]">¡Copiado!</span>`;
@@ -3130,8 +3362,42 @@ function copiarDatosPagoMovil(btn) {
   });
 }
 
-function toggleQRModal(abrir) {
-  document.getElementById('modalQR')?.classList.toggle('hidden', !abrir);
+async function toggleQRModal(abrir) {
+  const modal = document.getElementById('modalQR');
+  if (!modal) return;
+  modal.classList.toggle('hidden', !abrir);
+  if (!abrir) return;
+
+  const box = document.getElementById('contenidoModalPago');
+  if (!box) return;
+  box.innerHTML = `<p class="text-center"><i class="fa-solid fa-spinner fa-spin text-[#B8532A] mr-1"></i> Cargando métodos de pago...</p>`;
+
+  const cfg = await cargarMetodosPago('info');
+  if (!cfg) {
+    box.innerHTML = `<p class="text-center text-[#B8532A]">No pudimos cargar las instrucciones de pago en este momento. Consulta por WhatsApp.</p>`;
+    return;
+  }
+
+  const pm = cfg.pagoMovil;
+  const zl = cfg.zelle;
+  box.innerHTML = `
+    <div class="space-y-1">
+      <p class="font-semibold text-[#141413]">Pago Móvil</p>
+      ${pm?.disponible
+        ? `<p>Banco: <strong>${escapeHTML(pm.banco)}</strong></p>
+           <p>Cédula: <strong class="font-mono">${escapeHTML(pm.cedula)}</strong> <span class="text-[10px] text-[#B8532A]">(completa en tu bolsa)</span></p>
+           <p>Teléfono: <strong class="font-mono">${escapeHTML(pm.telefono)}</strong></p>`
+        : `<p>${escapeHTML(pm?.mensaje || 'Disponible al confirmar tu solicitud.')}</p>`}
+    </div>
+    <div class="pt-2 border-t border-[#E8E3DC] space-y-1">
+      <p class="font-semibold text-[#141413]">Zelle</p>
+      <p>${zl?.disponible ? `Titular: <strong>${escapeHTML(zl.titular)}</strong> · ${escapeHTML(zl.correo)}` : escapeHTML(zl?.mensaje || 'Disponible por WhatsApp.')}</p>
+    </div>
+    <div class="pt-2 border-t border-[#E8E3DC] space-y-1">
+      <p class="font-semibold text-[#141413]">Efectivo / Divisas</p>
+      <p>${escapeHTML(cfg.efectivo?.descripcion || 'Pago contra entrega coordinada.')}</p>
+    </div>
+  `;
 }
 
 function toggleModalPedidos(abrir, tabInicial = 'pedidos') {
@@ -3140,16 +3406,12 @@ function toggleModalPedidos(abrir, tabInicial = 'pedidos') {
   modal.classList.toggle('hidden', !abrir);
   if (abrir) {
     const datos = leerJSONStorage(STORAGE_KEYS.CLIENTE, {}) || {};
-    const tel = (datos.telefono || '').trim();
-    if (tel && tel.replace(/\D/g, '').length >= 7) {
-      const inputCons = document.getElementById('inputTelefonoConsulta');
-      if (inputCons) inputCons.value = tel;
-      cambiarTabCuenta(tabInicial);
-      consultarPedidosCliente(false);
-    } else {
-      document.getElementById('cuentaEstadoPanel')?.classList.add('hidden');
-      document.getElementById('cuentaEstadoAcceso')?.classList.remove('hidden');
+    const inputCons = document.getElementById('inputTelefonoConsulta');
+    if (inputCons && !inputCons.value && datos.telefono) {
+      inputCons.value = datos.telefono;
     }
+    cambiarTabCuenta(tabInicial);
+    consultarPedidosCliente(false);
   }
 }
 
@@ -3501,6 +3763,18 @@ document.addEventListener('DOMContentLoaded', () => {
     }, 2500);
   }
 
+  // Delegación de eventos segura en Mi Cuenta (sin onclick inline vulnerables a XSS)
+  document.getElementById('resultadoPedidosLista')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-action="copiar-guia"]');
+    if (!btn || !btn.dataset.guia) return;
+    copiarTextoSimple(btn.dataset.guia, btn);
+  });
+  document.getElementById('resultadoPedidosCliente')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-action="aplicar-cupon"]');
+    if (!btn || !btn.dataset.codigo) return;
+    aplicarCuponDesdeModal(btn.dataset.codigo, Number(btn.dataset.descuento || 0), Number(btn.dataset.min || 0));
+  });
+
   // Atajo Escape para cerrar modales y desplegables
   document.addEventListener('keydown', (e) => {
     if (e.key === "Escape") {
@@ -3513,6 +3787,7 @@ document.addEventListener('DOMContentLoaded', () => {
       toggleEncargoExterno(false);
       toggleModalInstalar(false);
       toggleGuiaTallas(false);
+      cerrarConfirmacionPedido();
     }
   });
 });

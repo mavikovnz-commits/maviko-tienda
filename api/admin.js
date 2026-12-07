@@ -1,0 +1,174 @@
+'use strict';
+
+const {
+  getClientIp,
+  checkRateLimit,
+  readJsonBody,
+  sendJson,
+  verifyAdminAuthorization,
+  safeLogError
+} = require('../lib/security');
+const {
+  ORDER_STATES,
+  COUPON_STATES,
+  normalizePhone,
+  cleanText,
+  sanitizeForSheet,
+  isValidOrderCode,
+  isValidCouponCode,
+  formatCaracasTimestamp
+} = require('../lib/validation');
+const { callAppsScript } = require('../lib/appsScriptClient');
+
+const ALLOWED_ADMIN_ACTIONS = new Set([
+  'confirm_payment',
+  'update_status',
+  'cancel_order',
+  'refund_order',
+  'adjust_points',
+  'manage_coupon'
+]);
+
+function createHandler(deps = {}) {
+  const callBackend = deps.callAppsScript || callAppsScript;
+  const getEnv = deps.getEnv || (() => process.env);
+
+  return async function handler(req, res) {
+    if (req.method !== 'POST') {
+      return sendJson(res, 405, 'validation_error', 'Método no permitido. Usa POST.');
+    }
+
+    const ip = getClientIp(req);
+    const rl = checkRateLimit(`admin:${ip}`, 30, 60_000);
+    if (!rl.allowed) {
+      return sendJson(res, 429, 'rate_limited', 'Demasiadas solicitudes administrativas.', null, {
+        'Retry-After': String(rl.retryAfterSec)
+      });
+    }
+
+    const env = getEnv();
+    if (!verifyAdminAuthorization(req, env.ADMIN_API_SECRET)) {
+      return sendJson(res, 401, 'unauthorized', 'Operación administrativa no autorizada.');
+    }
+
+    let body;
+    try {
+      body = await readJsonBody(req);
+    } catch (err) {
+      return sendJson(res, err.code === 'PAYLOAD_TOO_LARGE' ? 413 : 400, 'validation_error', err.message);
+    }
+
+    const action = String(body?.action || '').trim().toLowerCase();
+    if (!ALLOWED_ADMIN_ACTIONS.has(action)) {
+      return sendJson(res, 400, 'validation_error', 'Operación administrativa desconocida.');
+    }
+
+    const operador = sanitizeForSheet(body?.operador || 'ADMIN_API', 80);
+    const motivo = sanitizeForSheet(body?.motivo || '', 250);
+    const nowIso = formatCaracasTimestamp();
+
+    let payload = { operador, motivo, fecha_iso: nowIso };
+
+    if (['confirm_payment', 'update_status', 'cancel_order', 'refund_order'].includes(action)) {
+      const codigoPedido = cleanText(body?.codigo_pedido, 64).toUpperCase();
+      if (!isValidOrderCode(codigoPedido)) {
+        return sendJson(res, 400, 'validation_error', 'Código de pedido inválido.');
+      }
+      payload.codigo_pedido = codigoPedido;
+
+      if (action === 'update_status') {
+        const nuevoEstado = cleanText(body?.estado, 40);
+        if (!ORDER_STATES.includes(nuevoEstado)) {
+          return sendJson(res, 400, 'validation_error', `Estado inválido. Permitidos: ${ORDER_STATES.join(', ')}.`);
+        }
+        payload.estado = nuevoEstado;
+        payload.guia = sanitizeForSheet(body?.guia || '', 80);
+      }
+
+      if (action === 'confirm_payment') {
+        payload.referencia_verificada = sanitizeForSheet(body?.referencia_verificada || '', 60);
+      }
+    } else if (action === 'adjust_points') {
+      const telefonoNorm = normalizePhone(body?.telefono);
+      const delta = Number(body?.puntos_delta);
+      if (!telefonoNorm) {
+        return sendJson(res, 400, 'validation_error', 'Teléfono del cliente inválido.');
+      }
+      if (!Number.isInteger(delta) || delta === 0 || Math.abs(delta) > 10000) {
+        return sendJson(res, 400, 'validation_error', 'Los puntos de ajuste deben ser un entero no cero razonable.');
+      }
+      if (!motivo) {
+        return sendJson(res, 400, 'validation_error', 'Debes indicar el motivo del ajuste de puntos.');
+      }
+      payload.telefono_normalizado = telefonoNorm;
+      payload.puntos_delta = delta;
+      payload.codigo_pedido = body?.codigo_pedido ? cleanText(body.codigo_pedido, 64).toUpperCase() : '';
+    } else if (action === 'manage_coupon') {
+      const op = String(body?.operacion || 'create').trim().toLowerCase();
+      if (!['create', 'update_status'].includes(op)) {
+        return sendJson(res, 400, 'validation_error', 'Operación de cupón inválida (create | update_status).');
+      }
+      const codigo = cleanText(body?.codigo, 32).toUpperCase();
+      if (!isValidCouponCode(codigo)) {
+        return sendJson(res, 400, 'validation_error', 'Código de cupón inválido.');
+      }
+      payload.operacion = op;
+      payload.codigo = codigo;
+
+      if (op === 'create') {
+        const telefonoNorm = normalizePhone(body?.telefono);
+        const descuentoUSD = Number(body?.descuento_usd);
+        const minCompraUSD = Number(body?.min_compra_usd || 0);
+        const vence = cleanText(body?.vence || '', 20);
+        if (!telefonoNorm) return sendJson(res, 400, 'validation_error', 'Teléfono del cliente inválido.');
+        if (!Number.isFinite(descuentoUSD) || descuentoUSD <= 0 || descuentoUSD > 500) {
+          return sendJson(res, 400, 'validation_error', 'Monto de descuento inválido.');
+        }
+        if (!Number.isFinite(minCompraUSD) || minCompraUSD < 0) {
+          return sendJson(res, 400, 'validation_error', 'Compra mínima inválida.');
+        }
+        if (vence && !/^\d{4}-\d{2}-\d{2}$/.test(vence)) {
+          return sendJson(res, 400, 'validation_error', 'La fecha de vencimiento debe ser AAAA-MM-DD.');
+        }
+        payload.telefono_normalizado = telefonoNorm;
+        payload.descuento_usd = Math.round(descuentoUSD * 100) / 100;
+        payload.min_compra_usd = Math.round(minCompraUSD * 100) / 100;
+        payload.vence = vence;
+        payload.restricciones = sanitizeForSheet(body?.restricciones || '', 200);
+      } else {
+        const estado = cleanText(body?.estado, 24);
+        if (!COUPON_STATES.includes(estado)) {
+          return sendJson(res, 400, 'validation_error', `Estado de cupón inválido. Permitidos: ${COUPON_STATES.join(', ')}.`);
+        }
+        payload.estado = estado;
+      }
+    }
+
+    try {
+      const backendRes = await callBackend(`admin_${action}`, payload, {
+        adminSecret: env.ADMIN_API_SECRET
+      });
+
+      if (backendRes.status !== 'success') {
+        const httpCode =
+          backendRes.status === 'not_found'
+            ? 404
+            : backendRes.status === 'unauthorized'
+              ? 403
+              : backendRes.status === 'validation_error'
+                ? 400
+                : 502;
+        return sendJson(res, httpCode, backendRes.status, backendRes.message || 'Operación administrativa rechazada.');
+      }
+
+      return sendJson(res, 200, 'success', backendRes.message || 'Operación administrativa ejecutada.', backendRes.data || null);
+    } catch (err) {
+      safeLogError(`api/admin:${action}`, err);
+      return sendJson(res, 502, 'server_error', 'Error ejecutando la operación administrativa.');
+    }
+  };
+}
+
+const handler = createHandler();
+handler.createHandler = createHandler;
+module.exports = handler;

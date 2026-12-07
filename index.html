@@ -36,7 +36,6 @@
   <meta name="apple-mobile-web-app-title" content="MAVIKO">
 
   <!-- PRECONNECT Y TIPOGRAFÍAS (CARGA DIRECTA SIN BLOQUEO @import) -->
-  <link rel="preconnect" href="https://docs.google.com">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Playfair+Display:ital,wght@0,400;0,500;0,600;1,400&display=swap">
@@ -72,7 +71,7 @@
 
   <!-- Tailwind CSS, FontAwesome & Estilos propios -->
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha512-iecdLmaskl7CVkqkXNQ/ZH/XLlvWZOJyj7Yy7tcenmpD1ypASozpmT/E0iPtmFIB46ZmdtAc9eNBvH0H/ZpiBw==" crossorigin="anonymous" referrerpolicy="no-referrer">
   <link rel="stylesheet" href="./styles.css">
 
   <!-- GOOGLE ANALYTICS 4 (app.js envía automáticamente view_item, add_to_cart, begin_checkout y sign_up) -->
@@ -443,7 +442,7 @@
   </div>
 
   <!-- MODAL DETALLE PRODUCTO -->
-  <div id="modalDetalle" onclick="cerrarDetallePorOverlay(event)" class="hidden fixed inset-0 z-50 bg-[#141413]/60 backdrop-blur-sm flex items-end md:items-center justify-center p-0 md:p-4">
+  <div id="modalDetalle" role="dialog" aria-modal="true" aria-labelledby="tituloModal" onclick="cerrarDetallePorOverlay(event)" class="hidden fixed inset-0 z-50 bg-[#141413]/60 backdrop-blur-sm flex items-end md:items-center justify-center p-0 md:p-4">
     <div class="bg-[#FAF8F5] border-0 md:border md:border-[#E8E3DC] rounded-none md:rounded-3xl max-w-3xl w-full h-[100dvh] md:h-auto md:max-h-[92vh] relative shadow-2xl flex flex-col overflow-hidden">
 
       <!-- CABECERA FIJA DEL MODAL -->
@@ -576,7 +575,7 @@
   </div>
 
   <!-- MODAL GUÍA DE TALLAS INTERACTIVA -->
-  <div id="modalGuiaTallas" onclick="if(event.target.id==='modalGuiaTallas') toggleGuiaTallas(false)" class="hidden fixed inset-0 z-[60] bg-[#141413]/65 backdrop-blur-sm flex items-center justify-center p-4">
+  <div id="modalGuiaTallas" role="dialog" aria-modal="true" onclick="if(event.target.id==='modalGuiaTallas') toggleGuiaTallas(false)" class="hidden fixed inset-0 z-[60] bg-[#141413]/65 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-[#FAF8F5] border border-[#E8E3DC] rounded-3xl max-w-md w-full p-6 space-y-4 relative shadow-2xl max-h-[90vh] overflow-y-auto">
       <button onclick="toggleGuiaTallas(false)" class="absolute top-4 right-4 text-[#6B665E] hover:text-[#141413] p-1.5 cursor-pointer" aria-label="Cerrar guía de tallas">
         <i class="fa-solid fa-xmark text-base"></i>
@@ -608,7 +607,7 @@
   </div>
 
   <!-- MODAL GUÍA INSTALAR APP -->
-  <div id="modalInstalarApp" onclick="if(event.target.id==='modalInstalarApp') toggleModalInstalar(false)" class="hidden fixed inset-0 z-50 bg-[#141413]/60 backdrop-blur-sm flex items-center justify-center p-4">
+  <div id="modalInstalarApp" role="dialog" aria-modal="true" onclick="if(event.target.id==='modalInstalarApp') toggleModalInstalar(false)" class="hidden fixed inset-0 z-50 bg-[#141413]/60 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-[#FAF8F5] border border-[#E8E3DC] rounded-3xl max-w-sm w-full p-6 space-y-4 relative shadow-2xl">
       <button onclick="toggleModalInstalar(false)" class="absolute top-4 right-4 text-[#6B665E] hover:text-[#141413] p-1.5 cursor-pointer" aria-label="Cerrar guía de instalación">
         <i class="fa-solid fa-xmark"></i>
@@ -625,33 +624,27 @@
     </div>
   </div>
 
-  <!-- MODAL QR PAGO MÓVIL / MÉTODOS DE PAGO -->
-  <div id="modalQR" onclick="if(event.target.id==='modalQR') toggleQRModal(false)" class="hidden fixed inset-0 z-50 bg-[#141413]/60 backdrop-blur-sm flex items-center justify-center p-4">
+  <!-- MODAL MÉTODOS DE PAGO (SIN DATOS BANCARIOS HARDCODEADOS EN HTML PÚBLICO) -->
+  <div id="modalQR" role="dialog" aria-modal="true" aria-labelledby="tituloModalPago" onclick="if(event.target.id==='modalQR') toggleQRModal(false)" class="hidden fixed inset-0 z-50 bg-[#141413]/60 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-[#FAF8F5] border border-[#E8E3DC] rounded-3xl max-w-xs w-full p-6 text-center space-y-4 relative shadow-2xl">
       <button onclick="toggleQRModal(false)" class="absolute top-3.5 right-3.5 text-[#6B665E] hover:text-[#141413] p-1.5 cursor-pointer" aria-label="Cerrar Métodos de Pago">
         <i class="fa-solid fa-xmark"></i>
       </button>
       <div>
         <p class="text-[10px] tracking-eyebrow uppercase text-[#B8532A] font-semibold">Métodos de Pago</p>
-        <h3 class="font-editorial text-lg text-[#141413] mt-0.5">Pago Móvil MAVIKO</h3>
+        <h3 id="tituloModalPago" class="font-editorial text-lg text-[#141413] mt-0.5">Pagos MAVIKO</h3>
       </div>
-      <div class="bg-white p-3.5 rounded-2xl border border-[#E8E3DC] inline-block mx-auto">
-        <img src="https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=0102-V20907946-04127701750" alt="QR Pago Móvil" class="w-40 h-40">
+      <div id="contenidoModalPago" class="text-xs text-[#6B665E] space-y-2 bg-white p-4 rounded-2xl border border-[#E8E3DC] text-left">
+        <p class="text-center"><i class="fa-solid fa-spinner fa-spin text-[#B8532A] mr-1"></i> Cargando métodos de pago...</p>
       </div>
-      <div class="text-xs text-[#6B665E] space-y-0.5 bg-white p-3 rounded-2xl border border-[#E8E3DC]">
-        <p><strong class="text-[#141413]">Banco:</strong> Venezuela (0102)</p>
-        <p><strong class="text-[#141413]">Cédula:</strong> V-20.907.946</p>
-        <p><strong class="text-[#141413]">Teléfono:</strong> 0412-7701750</p>
-      </div>
-      <button onclick="copiarDatosPagoMovil(this)" class="w-full bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium py-2.5 rounded-full text-xs transition-all cursor-pointer flex items-center justify-center gap-1.5">
-        <i class="fa-regular fa-copy"></i> <span>Copiar Datos de Pago Móvil</span>
-      </button>
-      <p class="text-[10px] text-[#6B665E]">También aceptamos Zelle y Divisas. Confirma disponibilidad por WhatsApp antes de transferir.</p>
+      <p class="text-[10px] text-[#6B665E] leading-relaxed">
+        Los datos completos para transferir se muestran únicamente al iniciar tu solicitud en la bolsa. Mostrar los datos no confirma el pago; la validación es realizada por nuestro equipo.
+      </p>
     </div>
   </div>
 
-  <!-- MODAL MI CUENTA: SEGUIMIENTO DE PEDIDOS, HISTORIAL, PUNTOS Y PERFIL -->
-  <div id="modalPedidos" onclick="if(event.target.id==='modalPedidos') toggleModalPedidos(false)" class="hidden fixed inset-0 z-50 bg-[#141413]/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+  <!-- MODAL MI CUENTA: AUTENTICACIÓN OTP SEGURA + SEGUIMIENTO + CLUB + PERFIL -->
+  <div id="modalPedidos" role="dialog" aria-modal="true" aria-labelledby="tituloMiCuenta" onclick="if(event.target.id==='modalPedidos') toggleModalPedidos(false)" class="hidden fixed inset-0 z-50 bg-[#141413]/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
     <div class="bg-[#FAF8F5] border-0 sm:border sm:border-[#E8E3DC] rounded-t-3xl sm:rounded-3xl max-w-lg w-full max-h-[92dvh] relative shadow-2xl flex flex-col overflow-hidden">
 
       <!-- CABECERA FIJA MI CUENTA -->
@@ -668,19 +661,50 @@
       <!-- CUERPO DESPLAZABLE -->
       <div class="flex-1 overflow-y-auto p-5 space-y-4">
 
-        <!-- VISTA 1: ACCESO RÁPIDO SIN CONTRASEÑA (SI NO HAY WHATSAPP RECORDADO) -->
+        <!-- VISTA 1: VERIFICACIÓN DE IDENTIDAD MEDIANTE CÓDIGO OTP DE UN SOLO USO -->
         <div id="cuentaEstadoAcceso" class="space-y-4">
           <div class="bg-white border border-[#E8E3DC] rounded-2xl p-4 sm:p-5 space-y-3">
             <div class="space-y-1">
-              <h4 class="text-sm font-semibold text-[#141413]">Rastrea tus pedidos y puntos</h4>
-              <p class="text-xs text-[#6B665E] leading-relaxed">Ingresa tu número de WhatsApp —sin contraseñas— para ver el estado de tus compras, guías de envío, historial y cupones de regalo.</p>
+              <div class="flex items-center gap-1.5 text-[#B8532A] text-[10px] font-semibold uppercase tracking-eyebrow">
+                <i class="fa-solid fa-shield-halved"></i>
+                <span>Acceso Protegido</span>
+              </div>
+              <h4 class="text-sm font-semibold text-[#141413]">Verifica tu identidad para ver tus pedidos</h4>
+              <p class="text-xs text-[#6B665E] leading-relaxed">Para proteger tu privacidad, enviamos un código de verificación de un solo uso antes de mostrar tu historial de compras, guías, puntos y cupones.</p>
             </div>
-            <div class="flex gap-2">
-              <input type="tel" id="inputTelefonoConsulta" onkeydown="if(event.key==='Enter') consultarPedidosCliente()" placeholder="Tu WhatsApp (Ej: 04121234567)" class="flex-grow px-3.5 py-2.5 bg-[#FAF8F5] border border-[#D8D1C7] rounded-full text-xs text-[#141413] placeholder-[#767067] focus:outline-none focus:border-[#141413]">
-              <button onclick="consultarPedidosCliente()" class="bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium px-5 py-2.5 rounded-full text-xs cursor-pointer shrink-0 transition-colors">
-                Entrar
+
+            <!-- Paso 1: Solicitar OTP -->
+            <div id="cuentaPasoSolicitarOTP" class="space-y-2.5">
+              <div>
+                <label for="inputTelefonoConsulta" class="block text-[10px] font-medium text-[#6B665E] mb-0.5">WhatsApp registrado *</label>
+                <input type="tel" id="inputTelefonoConsulta" placeholder="Ej: 04121234567" class="w-full px-3.5 py-2.5 bg-[#FAF8F5] border border-[#D8D1C7] rounded-xl text-xs text-[#141413] placeholder-[#767067] focus:outline-none focus:border-[#141413]">
+              </div>
+              <div>
+                <label for="inputEmailConsulta" class="block text-[10px] font-medium text-[#6B665E] mb-0.5">Correo para recibir el código *</label>
+                <input type="email" id="inputEmailConsulta" onkeydown="if(event.key==='Enter') solicitarCodigoOTP()" placeholder="tu@correo.com" class="w-full px-3.5 py-2.5 bg-[#FAF8F5] border border-[#D8D1C7] rounded-xl text-xs text-[#141413] placeholder-[#767067] focus:outline-none focus:border-[#141413]">
+              </div>
+              <button id="btnSolicitarOTP" type="button" onclick="solicitarCodigoOTP()" class="w-full bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium px-5 py-2.5 rounded-full text-xs cursor-pointer transition-colors">
+                Enviar Código de Verificación
               </button>
             </div>
+
+            <!-- Paso 2: Ingresar OTP de 6 dígitos -->
+            <div id="cuentaPasoVerificarOTP" class="hidden space-y-2.5">
+              <p id="mensajeEstadoOTP" class="text-[11px] text-[#141413] bg-[#F2EFE9] border border-[#E8E3DC] rounded-xl p-2.5"></p>
+              <div>
+                <label for="inputCodigoOTP" class="block text-[10px] font-medium text-[#6B665E] mb-0.5">Código de 6 dígitos *</label>
+                <input type="text" id="inputCodigoOTP" inputmode="numeric" autocomplete="one-time-code" maxlength="6" onkeydown="if(event.key==='Enter') verificarCodigoOTP()" placeholder="000000" class="w-full px-3.5 py-2.5 bg-[#FAF8F5] border border-[#D8D1C7] rounded-xl text-center font-mono text-base tracking-[0.35em] text-[#141413] placeholder-[#767067] focus:outline-none focus:border-[#141413]">
+              </div>
+              <div class="flex gap-2">
+                <button id="btnVerificarOTP" type="button" onclick="verificarCodigoOTP()" class="flex-grow bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium px-5 py-2.5 rounded-full text-xs cursor-pointer transition-colors">
+                  Verificar y Entrar
+                </button>
+                <button type="button" onclick="reiniciarPasoOTP()" class="bg-white hover:border-[#141413] text-[#6B665E] hover:text-[#141413] border border-[#E8E3DC] px-3.5 py-2.5 rounded-full text-xs cursor-pointer transition-colors">
+                  Cambiar
+                </button>
+              </div>
+            </div>
+
             <p id="errorAccesoCuenta" class="hidden text-[11px] text-[#B8532A] font-medium"></p>
           </div>
 
@@ -695,7 +719,7 @@
           </div>
         </div>
 
-        <!-- VISTA 2: PANEL AUTENTICADO POR WHATSAPP (SEGUIMIENTO + CLUB + PERFIL) -->
+        <!-- VISTA 2: PANEL AUTENTICADO EN SERVIDOR (SEGUIMIENTO + CLUB + PERFIL) -->
         <div id="cuentaEstadoPanel" class="hidden space-y-4">
           <!-- Tarjeta de sesión activa -->
           <div class="bg-white border border-[#E8E3DC] rounded-2xl p-3.5 flex items-center justify-between gap-3">
@@ -711,7 +735,7 @@
                 <i class="fa-solid fa-rotate text-[10px]"></i>
               </button>
               <button type="button" onclick="cerrarSesionCuenta()" class="bg-[#FAF8F5] hover:border-[#141413] text-[#6B665E] hover:text-[#141413] border border-[#E8E3DC] px-2.5 py-1.5 rounded-full text-[11px] font-medium cursor-pointer transition-colors">
-                Cambiar
+                Salir
               </button>
             </div>
           </div>
@@ -736,7 +760,7 @@
           <!-- Contenido Tab 3: Perfil Guardado (Compra en 1 toque) -->
           <div id="panelCuentaPerfil" class="hidden space-y-3 text-xs">
             <div class="bg-white border border-[#E8E3DC] rounded-2xl p-4 space-y-3">
-              <p class="text-[11px] text-[#6B665E]">Guarda tus datos frecuentes para agilizar tus próximos pedidos y envíos.</p>
+              <p class="text-[11px] text-[#6B665E]">Tus preferencias de envío se guardan localmente en este dispositivo por máximo 7 días para agilizar compras. Puedes borrarlas en cualquier momento.</p>
               <div class="space-y-2.5">
                 <div>
                   <label for="perfilNombre" class="block text-[10px] font-medium text-[#6B665E] mb-0.5">Nombre y Apellido</label>
@@ -774,6 +798,9 @@
               <button type="button" onclick="guardarPerfilCuenta()" class="w-full bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium py-2.5 rounded-full cursor-pointer transition-colors">
                 Guardar mis datos
               </button>
+              <button type="button" onclick="cerrarSesionCuenta()" class="w-full bg-white hover:border-[#B8532A] text-[#B8532A] border border-[#E8E3DC] font-medium py-2 rounded-full cursor-pointer transition-colors text-[11px]">
+                Cerrar sesión y borrar datos de este dispositivo
+              </button>
             </div>
           </div>
         </div>
@@ -783,19 +810,20 @@
   </div>
 
   <!-- MODAL CLUB VIP -->
-  <div id="modalClubVIP" onclick="if(event.target.id==='modalClubVIP') toggleClubVIP(false)" class="hidden fixed inset-0 z-50 bg-[#141413]/60 backdrop-blur-sm flex items-center justify-center p-4">
+  <div id="modalClubVIP" role="dialog" aria-modal="true" aria-labelledby="tituloClubVIP" onclick="if(event.target.id==='modalClubVIP') toggleClubVIP(false)" class="hidden fixed inset-0 z-50 bg-[#141413]/60 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-[#FAF8F5] border border-[#E8E3DC] rounded-3xl max-w-sm w-full p-6 space-y-4 relative shadow-2xl">
       <button onclick="toggleClubVIP(false)" class="absolute top-4 right-4 text-[#6B665E] hover:text-[#141413] p-1.5 cursor-pointer" aria-label="Cerrar Club VIP">
         <i class="fa-solid fa-xmark"></i>
       </button>
       <div>
         <p class="text-[10px] tracking-eyebrow uppercase text-[#B8532A] font-semibold">Acceso Privado</p>
-        <h3 class="font-editorial text-xl text-[#141413] mt-0.5">Únete al Club VIP</h3>
-        <p class="text-xs text-[#6B665E] mt-1">Recibe <strong class="text-[#141413]">10 puntos de bienvenida</strong> al instante y acceso anticipado a lanzamientos y oportunidades.</p>
+        <h3 id="tituloClubVIP" class="font-editorial text-xl text-[#141413] mt-0.5">Únete al Club VIP</h3>
+        <p class="text-xs text-[#6B665E] mt-1">Recibe <strong class="text-[#141413]">10 puntos de bienvenida</strong> (una sola vez por cliente) y acceso anticipado a lanzamientos y oportunidades.</p>
       </div>
       <div class="space-y-2.5 text-xs">
         <input type="text" id="vipNombre" placeholder="Tu Nombre *" class="w-full px-3.5 py-2.5 bg-white border border-[#E8E3DC] rounded-xl text-[#141413] placeholder-[#767067] focus:outline-none focus:border-[#141413]">
         <input type="tel" id="vipTelefono" placeholder="Tu WhatsApp (Ej: 04121234567) *" class="w-full px-3.5 py-2.5 bg-white border border-[#E8E3DC] rounded-xl text-[#141413] placeholder-[#767067] focus:outline-none focus:border-[#141413]">
+        <input type="email" id="vipEmail" placeholder="Tu Correo electrónico (para verificar Mi Cuenta)" class="w-full px-3.5 py-2.5 bg-white border border-[#E8E3DC] rounded-xl text-[#141413] placeholder-[#767067] focus:outline-none focus:border-[#141413]">
         <select id="vipInteres" class="w-full px-3.5 py-2.5 bg-white border border-[#E8E3DC] rounded-xl text-[#141413] focus:outline-none focus:border-[#141413]">
           <option value="Todo el Catálogo">Interés: Toda la Colección</option>
           <option value="Solo Ofertas">Oportunidades y Descuentos</option>
@@ -803,7 +831,11 @@
           <option value="Bolsos y Morrales">Bolsos y Marroquinería</option>
           <option value="Skincare y Cosméticos">Skincare y Belleza</option>
         </select>
-        <button onclick="registrarSuscriptorVIP()" class="w-full bg-[#B8532A] hover:bg-[#9C421E] text-white font-medium py-2.5 rounded-full transition-all cursor-pointer mt-2">
+        <label class="flex items-start gap-2 text-[11px] text-[#6B665E] leading-snug pt-1 cursor-pointer">
+          <input type="checkbox" id="vipConsentimiento" class="mt-0.5 accent-[#B8532A]">
+          <span>Acepto que MAVIKO utilice mis datos para gestionar mi membresía Club VIP y enviarme novedades comerciales.</span>
+        </label>
+        <button id="btnRegistrarVIP" onclick="registrarSuscriptorVIP()" class="w-full bg-[#B8532A] hover:bg-[#9C421E] text-white font-medium py-2.5 rounded-full transition-all cursor-pointer mt-2">
           Registrarme y Sumar 10 Puntos
         </button>
       </div>
@@ -811,7 +843,7 @@
   </div>
 
   <!-- MODAL ENCARGO EXTERNO -->
-  <div id="modalEncargoExterno" onclick="if(event.target.id==='modalEncargoExterno') toggleEncargoExterno(false)" class="hidden fixed inset-0 z-50 bg-[#141413]/60 backdrop-blur-sm flex items-center justify-center p-4">
+  <div id="modalEncargoExterno" role="dialog" aria-modal="true" onclick="if(event.target.id==='modalEncargoExterno') toggleEncargoExterno(false)" class="hidden fixed inset-0 z-50 bg-[#141413]/60 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-[#FAF8F5] border border-[#E8E3DC] rounded-3xl max-w-sm w-full p-6 space-y-4 relative shadow-2xl">
       <button onclick="toggleEncargoExterno(false)" class="absolute top-4 right-4 text-[#6B665E] hover:text-[#141413] p-1.5 cursor-pointer" aria-label="Cerrar Encargo Especial">
         <i class="fa-solid fa-xmark"></i>
@@ -845,12 +877,21 @@
           <button onclick="toggleEncargoExterno(true)" class="bg-[#FAF8F5] hover:bg-[#F2EFE9] text-[#141413] border border-[#E8E3DC] px-2.5 py-1 rounded-full text-[10px] font-medium cursor-pointer transition-colors">
             + Encargo Especial
           </button>
-          <button onclick="vaciarCarrito()" class="text-[#6B665E] hover:text-[#B8532A] text-xs cursor-pointer transition-colors p-1" title="Vaciar Bolsa" aria-label="Vaciar bolsa">
+          <button onclick="solicitarVaciarCarrito()" class="text-[#6B665E] hover:text-[#B8532A] text-xs cursor-pointer transition-colors p-1" title="Vaciar Bolsa" aria-label="Vaciar bolsa">
             <i class="fa-regular fa-trash-can"></i>
           </button>
           <button onclick="toggleCarrito(false)" class="text-[#6B665E] hover:text-[#141413] cursor-pointer p-1" aria-label="Cerrar bolsa">
             <i class="fa-solid fa-xmark text-lg"></i>
           </button>
+        </div>
+      </div>
+
+      <!-- Confirmación inline sin confirm() nativo -->
+      <div id="confirmVaciarBar" class="hidden bg-[#FAF8F5] border border-[#B8532A]/40 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
+        <span class="text-[#141413] font-medium">¿Vaciar toda tu bolsa?</span>
+        <div class="flex items-center gap-1.5">
+          <button type="button" onclick="confirmarVaciarCarrito()" class="bg-[#B8532A] text-white px-2.5 py-1 rounded-full text-[10px] font-semibold cursor-pointer">Sí, vaciar</button>
+          <button type="button" onclick="cancelarVaciarCarrito()" class="bg-white border border-[#E8E3DC] text-[#6B665E] px-2.5 py-1 rounded-full text-[10px] cursor-pointer">No</button>
         </div>
       </div>
 
@@ -936,11 +977,16 @@
         </div>
 
         <div id="campoReferencia">
-          <label for="referenciaPago" class="block text-[10px] font-medium text-[#6B665E] mb-0.5">Nº de Referencia (opcional)</label>
-          <input type="text" id="referenciaPago" placeholder="Últimos dígitos si ya pagaste" class="w-full px-3 py-2 bg-white border border-[#D8D1C7] rounded-xl text-[#141413] placeholder-[#767067] focus:outline-none focus:border-[#141413]">
+          <label for="referenciaPago" class="block text-[10px] font-medium text-[#6B665E] mb-0.5">Nº de Referencia (opcional, si ya pagaste)</label>
+          <input type="text" id="referenciaPago" placeholder="Últimos dígitos para reportar pago" class="w-full px-3 py-2 bg-white border border-[#D8D1C7] rounded-xl text-[#141413] placeholder-[#767067] focus:outline-none focus:border-[#141413]">
         </div>
 
         <div id="infoPagoBox" class="p-2.5 rounded-xl bg-[#FAF8F5] border border-[#E8E3DC] text-[11px] space-y-1"></div>
+
+        <label class="flex items-start gap-2 text-[10px] text-[#6B665E] leading-snug pt-0.5 cursor-pointer">
+          <input type="checkbox" id="consentimientoAbandono" onchange="if(this.checked) programarCapturaAbandono()" class="mt-0.5 accent-[#B8532A]">
+          <span>Autorizo a MAVIKO a enviarme un recordatorio por WhatsApp si dejo mi bolsa pendiente. Tus datos se usan exclusivamente para gestionar tu pedido.</span>
+        </label>
       </div>
 
       <!-- TOTALES Y BOTÓN FIJOS SIEMPRE VISIBLES -->
@@ -968,9 +1014,33 @@
           </div>
         </div>
 
-        <button onclick="vibrar(); enviarPedidoWhatsApp()" class="w-full bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium py-3 rounded-full transition-all flex items-center justify-center gap-2 cursor-pointer text-xs tracking-wide">
+        <button id="btnEnviarPedido" onclick="vibrar(); enviarPedidoWhatsApp()" class="w-full bg-[#141413] hover:bg-[#2B2A28] disabled:opacity-60 disabled:cursor-not-allowed text-[#FAF8F5] font-medium py-3 rounded-full transition-all flex items-center justify-center gap-2 cursor-pointer text-xs tracking-wide">
+          <i class="fa-solid fa-paper-plane text-xs"></i>
+          <span>Enviar Solicitud de Pedido</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL RECIBO DE SOLICITUD REGISTRADA (SOLO TRAS CONFIRMACIÓN REAL DEL SERVIDOR) -->
+  <div id="modalConfirmacionPedido" role="dialog" aria-modal="true" aria-labelledby="tituloConfirmacionPedido" onclick="if(event.target.id==='modalConfirmacionPedido') cerrarConfirmacionPedido()" class="hidden fixed inset-0 z-[60] bg-[#141413]/65 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-[#FAF8F5] border border-[#E8E3DC] rounded-3xl max-w-md w-full p-6 space-y-4 relative shadow-2xl max-h-[92dvh] overflow-y-auto">
+      <button onclick="cerrarConfirmacionPedido()" class="absolute top-4 right-4 text-[#6B665E] hover:text-[#141413] p-1.5 cursor-pointer" aria-label="Cerrar recibo">
+        <i class="fa-solid fa-xmark text-base"></i>
+      </button>
+      <div class="space-y-1">
+        <p class="text-[10px] tracking-eyebrow uppercase text-[#B8532A] font-semibold">Solicitud Registrada</p>
+        <h3 id="tituloConfirmacionPedido" class="font-editorial text-xl text-[#141413]">¡Recibimos tu solicitud!</h3>
+        <p class="text-xs text-[#6B665E]">Tu pedido fue registrado en nuestro sistema. El pago se confirma únicamente cuando nuestro equipo verifique la transferencia.</p>
+      </div>
+      <div id="detalleConfirmacionPedido" class="bg-white border border-[#E8E3DC] rounded-2xl p-4 space-y-2 text-xs"></div>
+      <div class="space-y-2">
+        <a id="btnAbrirWhatsAppConfirmado" href="#" target="_blank" rel="noopener noreferrer" class="w-full bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium py-3 rounded-full text-xs flex items-center justify-center gap-2 transition-colors">
           <i class="fa-brands fa-whatsapp text-base"></i>
-          <span>Confirmar Pedido por WhatsApp</span>
+          <span>Enviar resumen y coordinar por WhatsApp</span>
+        </a>
+        <button type="button" onclick="cerrarConfirmacionPedido()" class="w-full bg-white hover:border-[#141413] text-[#141413] border border-[#E8E3DC] font-medium py-2.5 rounded-full text-xs cursor-pointer transition-colors">
+          Seguir explorando
         </button>
       </div>
     </div>
