@@ -113,6 +113,7 @@ function createMockAppsScriptRuntime(initialProperties = {}) {
   };
 
   function seedStandardSheets() {
+    // Posiciones EXACTAS verificadas del Code.gs real de producción
     sheets.set(
       'Registro_Ventas',
       new MockSheet('Registro_Ventas', [
@@ -120,72 +121,73 @@ function createMockAppsScriptRuntime(initialProperties = {}) {
         'Fecha',
         'Cliente',
         'Telefono',
-        'Productos',
         'Metodo_Pago',
         'Referencia',
         'Agencia_Envio',
         'Direccion',
-        'Cupon',
-        'Descuento_USD',
         'Total_USD',
-        'Tasa_BCV',
         'Total_BS',
-        'Puntos',
+        'Tasa_BCV',
+        'Productos',
         'Estado',
         'Guia',
-        'Vendedor'
+        'Puntos',
+        'Vendedor',
+        'Cupon_Notas'
       ])
     );
     sheets.set(
       'Encargos_Web',
       new MockSheet('Encargos_Web', [
-        'Codigo_Pedido',
         'Fecha',
         'Cliente',
         'Telefono',
-        'Producto',
+        'Productos',
         'Fecha_Tentativa',
         'Plan_Pago',
-        'Total_Encargo_USD',
+        'Total_USD',
         'Abono_Inicial_USD',
         'Saldo_Pendiente',
-        'Metodo_Pago',
-        'Referencia',
-        'Agencia_Envio',
-        'Direccion',
         'Estado',
-        'Guia'
+        'Accion',
+        'Vendedor'
       ])
     );
     sheets.set(
       'Suscriptores',
       new MockSheet('Suscriptores', [
-        'Fecha_Aceptacion',
+        'Fecha',
         'Nombre',
         'Telefono',
-        'Email',
         'Interes',
-        'Consentimiento_Marketing',
-        'Bono_Bienvenida'
+        'Puntos',
+        'Origen',
+        'Accion'
       ])
     );
     sheets.set(
       'Carritos_Abandonados',
-      new MockSheet('Carritos_Abandonados', ['Fecha', 'Nombre', 'Telefono', 'Productos', 'Consentimiento'])
+      new MockSheet('Carritos_Abandonados', [
+        'Fecha',
+        'Nombre',
+        'Telefono',
+        'Total_USD',
+        'Total_BS',
+        'Productos',
+        'Estado'
+      ])
     );
     sheets.set(
       'Cupones_VIP',
       new MockSheet('Cupones_VIP', [
+        'Fecha_Creacion',
         'Codigo',
         'Telefono',
-        'Fecha_Creacion',
-        'Fecha_Vencimiento',
-        'Estado',
+        'Restricciones',
         'Descuento_USD',
         'Compra_Minima',
-        'Restricciones',
-        'Codigo_Pedido',
-        'Fecha_Redencion'
+        'Fecha_Vencimiento',
+        'Estado'
       ])
     );
   }

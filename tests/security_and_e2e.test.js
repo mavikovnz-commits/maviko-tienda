@@ -153,7 +153,11 @@ function buildTestSuite() {
       orders: ordersApi.createHandler({ fetchCatalog, fetchAuthoritativeBCVRate: fetchBcv, callAppsScript: callBackend }),
       coupons: couponsApi.createHandler({ callAppsScript: callBackend }),
       vip: vipApi.createHandler({ callAppsScript: callBackend }),
-      abandonedCart: abandonedCartApi.createHandler({ callAppsScript: callBackend }),
+      abandonedCart: abandonedCartApi.createHandler({
+        callAppsScript: callBackend,
+        fetchCatalog,
+        fetchAuthoritativeBCVRate: fetchBcv
+      }),
       account: accountApi.createHandler({ callAppsScript: callBackend, getEnv: () => TEST_ENV }),
       admin: adminApi.createHandler({ callAppsScript: callBackend, getEnv: () => TEST_ENV })
     }
@@ -539,9 +543,9 @@ test('Compras & Puntos: recálculo en servidor, idempotencia, confirmación úni
   assert.equal(resConfirm2.json().data.puntosAcreditados, 0);
   assert.equal(resConfirm2.json().data.yaEstabaAcreditado, true);
 
-  // Verificar que el cupón quedó en estado "Utilizado"
+  // Verificar que el cupón quedó en estado "Utilizado" (Col H = índice 7 en producción)
   const cuponRow = runtime.sheets.get('Cupones_VIP')._rows[1];
-  assert.equal(cuponRow[4], 'Utilizado');
+  assert.equal(cuponRow[7], 'Utilizado');
 
   // 8. Actualizar estado a Enviado con guía
   const resShip = createMockRes();
@@ -788,7 +792,7 @@ test('Seguridad adicional: montos/cantidades negativas, payload sobredimensionad
   );
   assert.equal(rOrd.statusCode, 200);
   const codeCancel = rOrd.json().data.codigo_pedido;
-  assert.equal(runtime.sheets.get('Cupones_VIP')._rows[1][4], 'Reservado');
+  assert.equal(runtime.sheets.get('Cupones_VIP')._rows[1][7], 'Reservado');
 
   const rCancel = createMockRes();
   await handlers.admin(
@@ -801,7 +805,7 @@ test('Seguridad adicional: montos/cantidades negativas, payload sobredimensionad
   );
   assert.equal(rCancel.statusCode, 200);
   assert.equal(rCancel.json().data.estado, 'Cancelado');
-  assert.equal(runtime.sheets.get('Cupones_VIP')._rows[1][4], 'Disponible');
+  assert.equal(runtime.sheets.get('Cupones_VIP')._rows[1][7], 'Disponible');
 
   // Rate limiting en OTP (máx 3 por teléfono en 15 min)
   for (let i = 0; i < 3; i++) {
@@ -873,4 +877,92 @@ test('Catálogo: recuperación y respaldo stale ante caída temporal de Google S
   });
   assert.equal(res3.stale, false);
 });
+
+test('Compatibilidad producción: Cupones con formato "$3"/"DISPONIBLE", coincidencia exacta (sin includes), Carritos_Abandonados y migración histórica de puntos', async () => {
+  const { handlers, runtime } = buildTestSuite();
+
+  // 1. Insertar cupón heredado con "$3", "$25" y "DISPONIBLE" en mayúsculas (formato real de producción)
+  runtime.sheets.get('Cupones_VIP')._rows.push([
+    '2026-01-10',
+    'MAVIKO3-9988',
+    "'0412-5559988",
+    'Club VIP',
+    '$3',
+    '$25',
+    '2099-12-31',
+    'DISPONIBLE'
+  ]);
+
+  // Validar cupón heredado -> parsea "$3" y "$25" correctamente
+  const rLegacyCup = createMockRes();
+  await handlers.coupons(
+    createMockReq({
+      method: 'POST',
+      body: { codigo: 'MAVIKO3-9988', telefono: '+58 412 555 9988', subtotal_usd: 40 }
+    }),
+    rLegacyCup
+  );
+  assert.equal(rLegacyCup.statusCode, 200);
+  assert.equal(rLegacyCup.json().data.descuentoUSD, 3);
+  assert.equal(rLegacyCup.json().data.minCompraUSD, 25);
+
+  // 2. Coincidencia EXACTA de teléfono (un número parcial como "412" jamás coincide con "4125559988")
+  const envPartial = signBridgeEnvelope(
+    'get_account_summary',
+    { telefono_normalizado: '412' },
+    TEST_ENV.APPS_SCRIPT_BRIDGE_SECRET
+  );
+  const resPartial = JSON.parse(runtime.sandbox.doPost({ postData: { contents: JSON.stringify(envPartial) } }).getContent());
+  assert.equal(resPartial.status, 'validation_error');
+
+  // 3. Carrito abandonado guarda Total_USD (Col D) y Total_BS (Col E) recalculados en servidor
+  const rAb = createMockRes();
+  await handlers.abandonedCart(
+    createMockReq({
+      method: 'POST',
+      body: {
+        nombre: 'Elena Test',
+        telefono: '04125559988',
+        consentimiento_recordatorio: true,
+        items: [{ id: 'CV-LOT-02', nombre: 'CeraVe', cantidad: 2 }]
+      }
+    }),
+    rAb
+  );
+  assert.equal(rAb.statusCode, 200);
+  const abRow = runtime.sheets.get('Carritos_Abandonados')._rows[1];
+  assert.equal(abRow[3], 45); // 2 * 22.5
+  assert.equal(abRow[4], 2250); // 45 * 50 BCV
+  assert.equal(abRow[6], 'Pendiente de Contacto');
+
+  // 4. Migración idempotente de puntos históricos confirmados (ignora pendientes y no duplica al re-ejecutar)
+  runtime.sheets.get('Registro_Ventas')._rows.push([
+    'MVK-VEN-4321', '01/05/2026', 'Cliente Viejo', "'0412-5559988", 'Pago Móvil', '1234',
+    'MRW', 'Caracas', 60, 3000, 50, 'Nike Test [x1]', 'Pago confirmado / En preparación', '', 60, 'WEB_DIRECTA', ''
+  ]);
+  runtime.sheets.get('Registro_Ventas')._rows.push([
+    'MVK-VEN-9999', '02/05/2026', 'Cliente Viejo', "'0412-5559988", 'Pago Móvil', '',
+    'MRW', 'Caracas', 40, 2000, 50, 'Bolso [x1]', 'Pendiente de pago', '', 40, 'WEB_VERIFICADA', ''
+  ]);
+  runtime.sheets.get('Suscriptores')._rows.push([
+    '2026-01-05', 'Cliente Viejo', "'0412-5559988", 'Calzado', 10, 'VIP Bienvenida', 'OK'
+  ]);
+
+  const count1 = runtime.sandbox.migrarPuntosHistoricosAPointsLedger();
+  const count2 = runtime.sandbox.migrarPuntosHistoricosAPointsLedger();
+  assert.equal(count1, 2, 'Solo importa 1 venta confirmada + 1 suscriptor (ignora Pendiente de pago)');
+  assert.equal(count2, 0, 'Segunda ejecución es 100% idempotente');
+
+  const bal = runtime.sandbox.getConfirmedPointsBalance(runtime.sandbox.getSpreadsheet(), '4125559988');
+  assert.equal(bal, 70); // 60 venta confirmada + 10 bienvenida
+
+  // 5. Sin variables de Zelle configuradas, /api/payment-methods NO expone ningún correo ficticio
+  const emptyBankHandler = paymentMethodsApi.createHandler({ getEnv: () => ({}) });
+  const rEmptyPay = createMockRes();
+  await emptyBankHandler(createMockReq({ method: 'GET', url: '/api/payment-methods?context=checkout' }), rEmptyPay);
+  assert.equal(rEmptyPay.statusCode, 200);
+  assert.equal(rEmptyPay.json().data.zelle.disponible, false);
+  assert.equal(rEmptyPay.json().data.pagoMovil.disponible, false);
+});
+
 

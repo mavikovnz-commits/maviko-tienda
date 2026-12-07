@@ -14,10 +14,16 @@ const {
   formatCaracasTimestamp,
   formatCaracasDisplayDate
 } = require('../lib/validation');
+const {
+  fetchCatalog,
+  fetchAuthoritativeBCVRate
+} = require('../lib/catalog');
 const { callAppsScript } = require('../lib/appsScriptClient');
 
 function createHandler(deps = {}) {
   const callBackend = deps.callAppsScript || callAppsScript;
+  const getCatalog = deps.fetchCatalog || fetchCatalog;
+  const getBcv = deps.fetchAuthoritativeBCVRate || fetchAuthoritativeBCVRate;
 
   return async function handler(req, res) {
     if (req.method !== 'POST') {
@@ -51,11 +57,36 @@ function createHandler(deps = {}) {
     const input = check.value;
     const productosResumen = input.items.map((i) => `${i.nombre} x${i.cantidad}`).join(', ');
 
+    // Recalcular total estimado en servidor (sin confiar en montos del navegador)
+    let totalUSD = 0;
+    let totalBS = 0;
+    try {
+      const [catRes, bcvRes] = await Promise.all([
+        getCatalog().catch(() => ({ products: [] })),
+        getBcv().catch(() => ({ rate: 0 }))
+      ]);
+      const byId = new Map((catRes.products || []).map((p) => [String(p.id).toLowerCase(), p]));
+      for (const item of input.items) {
+        const prod = byId.get(String(item.id).toLowerCase());
+        if (prod && prod.precioUSD > 0) {
+          totalUSD += prod.precioUSD * item.cantidad;
+        }
+      }
+      totalUSD = Math.round(totalUSD * 100) / 100;
+      const rate = Number(bcvRes?.rate || 0);
+      totalBS = rate > 0 ? Math.round(totalUSD * rate * 100) / 100 : 0;
+    } catch {
+      totalUSD = 0;
+      totalBS = 0;
+    }
+
     try {
       const backendRes = await callBackend('abandoned_cart', {
         nombre: sanitizeForSheet(input.nombre, 100),
         telefono_normalizado: input.telefono_normalizado,
         telefono_display: sanitizeForSheet(input.telefono_display, 25),
+        total_usd: totalUSD,
+        total_bs: totalBS,
         productos: sanitizeForSheet(productosResumen, 800),
         consentimiento_recordatorio: true,
         fecha_iso: formatCaracasTimestamp(),

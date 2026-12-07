@@ -1,25 +1,21 @@
 /**
  * ============================================================================
- * MAVIKO TIENDA — BACKEND GOOGLE APPS SCRIPT v2.0 (ENDURECIDO)
+ * MAVIKO TIENDA — BACKEND GOOGLE APPS SCRIPT v2.1 (ENDURECIDO Y 100% COMPATIBLE)
  * ============================================================================
  * Arquitectura: Cliente -> API Vercel (/api/*) -> Google Apps Script -> Sheets
+ *
+ * Compatible 100% con el orden EXACTO de columnas de las hojas actuales:
+ *   - Registro_Ventas      (A..Q, 17 cols; opcional R en adelante)
+ *   - Encargos_Web         (A..L, 12 cols; opcional M..R para codigo/pago/guia)
+ *   - Suscriptores         (A..G, 7 cols; opcional H..J para email/consentimiento)
+ *   - Carritos_Abandonados (A..G, 7 cols; opcional H para consentimiento)
+ *   - Cupones_VIP          (A..H, 8 cols; opcional I..J para pedido/fecha redencion)
  *
  * Script Properties requeridas (Configuración del Proyecto -> Propiedades):
  *   - BRIDGE_SECRET      : Secreto HMAC compartido con Vercel (min 32 chars)
  *   - ADMIN_SECRET       : Secreto adicional para operaciones administrativas
  *   - SPREADSHEET_ID     : (Opcional) ID de la hoja si el script es standalone
  *   - ADMIN_NOTIFY_EMAIL : (Opcional) Correo interno para alertas / OTP asistido
- *
- * REGLAS DE SEGURIDAD IMPLEMENTADAS:
- *   1. doGet(e) NO devuelve datos de clientes ni historial de pedidos.
- *   2. doPost(e) exige firma HMAC-SHA256 + timestamp (5 min) + nonce anti-replay.
- *   3. Separación estricta entre acciones públicas y acciones administrativas.
- *   4. LockService + getLastRow() en todas las escrituras (sin getRange('A:A')).
- *   5. Sanitización contra inyección de fórmulas (=, +, -, @) en Google Sheets.
- *   6. Coincidencia EXACTA de teléfonos normalizados (nunca .includes()).
- *   7. Idempotencia de pedidos, máquina de 9 estados, libro contable de puntos
- *      (Points_Ledger) con reversos, cupones con reserva atómica y Audit_Log.
- *   8. Zona horaria uniforme: America/Caracas (GMT-4).
  * ============================================================================
  */
 
@@ -76,13 +72,13 @@ var ADMIN_ACTIONS = {
 // ======================== ENDPOINTS HTTP ========================
 
 /**
- * doGet(e): Ya NO expone consultas por ?telefono=.
- * Solo devuelve un healthcheck mínimo sin datos sensibles.
+ * doGet(e): Eliminada la consulta pública por ?telefono= y las coincidencias .includes().
+ * Solo devuelve estado del servicio sin datos privados.
  */
 function doGet() {
   return jsonOut('success', 'MAVIKO Backend activo. Consultas privadas requieren sesión verificada vía API.', {
     service: 'maviko-backend',
-    version: '2.0.0',
+    version: '2.1.0',
     timezone: MAVIKO_TZ
   });
 }
@@ -111,7 +107,6 @@ function doPost(e) {
       return jsonOut('server_error', 'Configuración BRIDGE_SECRET faltante en Apps Script.');
     }
 
-    // 1. Verificar firma HMAC del puente Vercel <-> Apps Script
     var authCheck = verifyBridgeAuth(envelope, bridgeSecret);
     if (!authCheck.valid) {
       return jsonOut('unauthorized', 'Solicitud no autorizada (' + authCheck.reason + ').');
@@ -120,7 +115,6 @@ function doPost(e) {
     var action = String(envelope.action || '');
     var payload = envelope.payload || {};
 
-    // 2. Separar permisos públicos vs administrativos
     var isPublic = Boolean(PUBLIC_ACTIONS[action]);
     var isAdmin = Boolean(ADMIN_ACTIONS[action]);
 
@@ -132,13 +126,11 @@ function doPost(e) {
       if (!adminSecret || adminSecret.length < 16) {
         return jsonOut('server_error', 'Configuración ADMIN_SECRET faltante en Apps Script.');
       }
-      var adminCheck = verifyAdminSignature(envelope, adminSecret);
-      if (!adminCheck) {
+      if (!verifyAdminSignature(envelope, adminSecret)) {
         return jsonOut('unauthorized', 'Firma administrativa inválida.');
       }
     }
 
-    // 3. Despachar acción
     switch (action) {
       case 'create_order':
         return handleCreateOrder(payload);
@@ -263,7 +255,6 @@ function verifyBridgeAuth(envelope, bridgeSecret) {
     return { valid: false, reason: 'timestamp_expired' };
   }
 
-  // Anti-replay: rechazar nonce reutilizado
   var cache = CacheService.getScriptCache();
   var nonceKey = 'mvk_nonce_' + nonce;
   if (cache.get(nonceKey)) {
@@ -307,6 +298,18 @@ function normalizePhone(raw) {
   return digits;
 }
 
+/**
+ * Parsea montos incluso si vienen formateados con "$" en Sheets (ej: "$3", "$25.00").
+ */
+function parseMoney(val) {
+  if (typeof val === 'number' && !isNaN(val)) return val;
+  var cleaned = String(val || '')
+    .replace(/[^0-9.,-]/g, '')
+    .replace(',', '.');
+  var num = parseFloat(cleaned);
+  return isNaN(num) ? 0 : num;
+}
+
 function sanitizeCell(val) {
   if (val === null || val === undefined) return '';
   if (typeof val === 'number' || typeof val === 'boolean') return val;
@@ -332,7 +335,7 @@ function todayCaracasYmd() {
   return Utilities.formatDate(new Date(), MAVIKO_TZ, 'yyyy-MM-dd');
 }
 
-// ======================== UTILIDADES DE HOJAS (OPTIMIZADAS CON getLastRow + LockService) ========================
+// ======================== UTILIDADES DE HOJAS (getLastRow + LockService) ========================
 
 function getSpreadsheet() {
   var id = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
@@ -377,28 +380,28 @@ function getHeaderMap(sheet) {
   for (var i = 0; i < rawHeaders.length; i++) {
     var key = normalizeHeader(rawHeaders[i]);
     if (key && map[key] === undefined) {
-      map[key] = i; // índice 0-based
+      map[key] = i;
     }
   }
   return { headers: rawHeaders, map: map, count: rawHeaders.length };
 }
 
-function findColIndex(headerMap, aliases) {
+function findColIndex(headerMap, aliases, fallbackIdx) {
   for (var i = 0; i < aliases.length; i++) {
     var key = normalizeHeader(aliases[i]);
     if (headerMap.map[key] !== undefined) {
       return headerMap.map[key];
     }
   }
-  return -1;
+  return fallbackIdx !== undefined ? fallbackIdx : -1;
 }
 
 /**
  * Reemplazo optimizado de escribirEnPrimeraFilaVacia():
- * - NO lee toda la columna A con getRange("A:A").getValues()
- * - Usa getLastRow() + 1 protegido por LockService
- * - Sanitiza cada celda contra inyección de fórmulas
- * - Confirma que la escritura se realizó antes de devolver el número de fila
+ * - Elimina getRange("A:A").getValues()
+ * - Usa getLastRow() + 1 bajo LockService
+ * - Sanitiza todas las celdas contra inyección de fórmulas
+ * - Verifica que la escritura se realizó antes de confirmar
  */
 function escribirEnPrimeraFilaVacia(sheet, rowValues) {
   if (!sheet) {
@@ -406,39 +409,13 @@ function escribirEnPrimeraFilaVacia(sheet, rowValues) {
   }
   var cleanRow = rowValues.map(sanitizeCell);
   var targetRow = Math.max(2, sheet.getLastRow() + 1);
-  var range = sheet.getRange(targetRow, 1, 1, cleanRow.length);
-  range.setValues([cleanRow]);
+  sheet.getRange(targetRow, 1, 1, cleanRow.length).setValues([cleanRow]);
   SpreadsheetApp.flush();
 
   if (sheet.getLastRow() < targetRow) {
     throw new Error('No se pudo confirmar la escritura en la hoja ' + sheet.getName());
   }
   return targetRow;
-}
-
-/**
- * Construye una fila respetando el orden existente de encabezados de la hoja
- * (nunca reordena ni elimina columnas existentes).
- */
-function buildRowByHeaders(sheet, fieldAliasesToValues, fallbackOrderedValues) {
-  var hm = getHeaderMap(sheet);
-  if (hm.count <= 1 && !hm.headers[0]) {
-    return fallbackOrderedValues;
-  }
-  var row = [];
-  for (var c = 0; c < hm.count; c++) {
-    row.push('');
-  }
-  var matchedAny = false;
-  for (var i = 0; i < fieldAliasesToValues.length; i++) {
-    var item = fieldAliasesToValues[i];
-    var colIdx = findColIndex(hm, item.aliases);
-    if (colIdx !== -1) {
-      row[colIdx] = item.value;
-      matchedAny = true;
-    }
-  }
-  return matchedAny ? row : fallbackOrderedValues;
 }
 
 function withScriptLock(fn) {
@@ -487,7 +464,7 @@ function handleCreateOrder(p) {
       return jsonOut('validation_error', 'Datos obligatorios incompletos para registrar el pedido.');
     }
 
-    // 1. Control de idempotencia: evitar pedidos duplicados por reintentos
+    // 1. Control de idempotencia
     var idemSheet = getOrCreateAuxSheet(ss, SHEETS.IDEMPOTENCY, [
       'Request_ID',
       'Codigo_Pedido',
@@ -509,11 +486,11 @@ function handleCreateOrder(p) {
       }
     }
 
-    // 2. Verificar que las hojas requeridas existen ANTES de escribir nada
+    // 2. Verificar existencia de hojas requeridas antes de escribir
     var sheetVentas = p.tiene_inmediata ? getSheetStrict(ss, SHEETS.VENTAS) : null;
     var sheetEncargos = p.tiene_encargo ? getSheetStrict(ss, SHEETS.ENCARGOS) : null;
 
-    // 3. Reservar cupón atómicamente si aplica (bajo el mismo LockService)
+    // 3. Reservar cupón atómicamente si aplica
     var cuponCodigo = String(p.cupon || '').trim().toUpperCase();
     if (cuponCodigo) {
       var reserveRes = reserveCouponAtomically(ss, cuponCodigo, telNorm, Number(p.subtotal_usd || 0), codigoPedido);
@@ -526,100 +503,66 @@ function handleCreateOrder(p) {
     var estadoInicial = p.referencia ? 'Pago reportado' : 'Pendiente de pago';
     var fechaDisplay = p.fecha_display || nowCaracasDisplay();
     var fechaIso = p.fecha_iso || nowCaracasIso();
+    var telDisplay = p.telefono_display || telNorm;
 
-    // 5. Escribir en Registro_Ventas (puntos = 0 hasta confirmación administrativa del pago)
+    // 5. Registro_Ventas — respeta el orden EXACTO de producción (A..Q, 17 columnas):
+    // [0]ID_Venta, [1]Fecha, [2]Cliente, [3]Telefono, [4]Metodo_Pago, [5]Referencia,
+    // [6]Agencia_Envio, [7]Direccion, [8]Total_USD, [9]Total_BS, [10]Tasa_BCV,
+    // [11]Productos, [12]Estado, [13]Guia, [14]Puntos(0), [15]Vendedor, [16]Cupon/Descuento
     if (sheetVentas) {
-      var rowVentas = buildRowByHeaders(
-        sheetVentas,
-        [
-          { aliases: ['id_venta', 'codigo_pedido', 'codigo', 'id'], value: codigoPedido },
-          { aliases: ['fecha', 'fecha_hora', 'fecha_iso'], value: fechaDisplay },
-          { aliases: ['cliente', 'nombre', 'nombre_cliente'], value: p.cliente || '' },
-          { aliases: ['telefono', 'whatsapp', 'tel'], value: p.telefono_display || telNorm },
-          { aliases: ['productos', 'producto', 'detalle'], value: p.productos_inmediata || '' },
-          { aliases: ['metodo_pago', 'metodo', 'pago'], value: p.metodo_pago || '' },
-          { aliases: ['referencia', 'ref', 'referencia_pago'], value: p.referencia || '' },
-          { aliases: ['agencia_envio', 'agencia', 'envio'], value: p.agencia_envio || '' },
-          { aliases: ['direccion', 'destino'], value: p.direccion || '' },
-          { aliases: ['cupon', 'codigo_cupon'], value: cuponCodigo },
-          { aliases: ['descuento_usd', 'descuento'], value: Number(p.descuento_usd || 0) },
-          { aliases: ['total_usd', 'total', 'monto_usd'], value: Number(p.total_inmediata_usd || p.total_usd || 0) },
-          { aliases: ['tasa_bcv', 'tasa'], value: Number(p.tasa_bcv || 0) },
-          { aliases: ['total_bs', 'monto_bs'], value: Number(p.total_bs || 0) },
-          { aliases: ['puntos', 'puntos_ganados'], value: 0 },
-          { aliases: ['estado', 'estatus', 'status'], value: estadoInicial },
-          { aliases: ['guia', 'numero_guia', 'tracking'], value: 'Pendiente' },
-          { aliases: ['vendedor', 'canal'], value: p.vendedor || 'WEB_VERIFICADA' }
-        ],
-        [
-          codigoPedido,
-          fechaDisplay,
-          p.cliente || '',
-          p.telefono_display || telNorm,
-          p.productos_inmediata || '',
-          p.metodo_pago || '',
-          p.referencia || '',
-          p.agencia_envio || '',
-          p.direccion || '',
-          cuponCodigo,
-          Number(p.descuento_usd || 0),
-          Number(p.total_inmediata_usd || p.total_usd || 0),
-          Number(p.tasa_bcv || 0),
-          Number(p.total_bs || 0),
-          0,
-          estadoInicial,
-          'Pendiente',
-          p.vendedor || 'WEB_VERIFICADA'
-        ]
-      );
+      var notaCupon = cuponCodigo ? cuponCodigo + ' (-$' + Number(p.descuento_usd || 0).toFixed(2) + ')' : '';
+      var rowVentas = [
+        codigoPedido,
+        fechaDisplay,
+        p.cliente || '',
+        telDisplay,
+        p.metodo_pago || '',
+        p.referencia || '',
+        p.agencia_envio || '',
+        p.direccion || '',
+        Number(p.total_inmediata_usd || p.total_usd || 0),
+        Number(p.total_bs || 0),
+        Number(p.tasa_bcv || 0),
+        p.productos_inmediata || '',
+        estadoInicial,
+        '',
+        0, // Puntos en 0 hasta que administración confirme el pago
+        p.vendedor || 'WEB_VERIFICADA',
+        notaCupon
+      ];
       escribirEnPrimeraFilaVacia(sheetVentas, rowVentas);
     }
 
-    // 6. Escribir en Encargos_Web si contiene artículos por encargo
+    // 6. Encargos_Web — respeta el orden EXACTO de producción (A..L, 12 cols) + M..R opcionales:
+    // [0]Fecha, [1]Cliente, [2]Telefono, [3]Productos, [4]Fecha_Tentativa, [5]Plan_Pago,
+    // [6]Total_Encargo_USD, [7]Abono_Inicial_USD, [8]Saldo_Pendiente, [9]Estado,
+    // [10]Accion, [11]Vendedor, [12]Codigo_Pedido, [13]Metodo_Pago, [14]Referencia,
+    // [15]Agencia_Envio, [16]Direccion, [17]Guia
     if (sheetEncargos) {
-      var rowEnc = buildRowByHeaders(
-        sheetEncargos,
-        [
-          { aliases: ['codigo_pedido', 'id_encargo', 'codigo', 'id'], value: codigoPedido },
-          { aliases: ['fecha', 'fecha_hora', 'fecha_iso'], value: fechaDisplay },
-          { aliases: ['cliente', 'nombre'], value: p.cliente || '' },
-          { aliases: ['telefono', 'whatsapp'], value: p.telefono_display || telNorm },
-          { aliases: ['producto', 'productos', 'detalle'], value: p.productos_encargo || '' },
-          { aliases: ['fecha_tentativa', 'fechatentativa'], value: p.fecha_encargo || 'Sin fecha definida' },
-          { aliases: ['plan_pago', 'planpago'], value: p.plan_encargo || '' },
-          { aliases: ['total_encargo_usd', 'total_usd', 'total'], value: Number(p.total_encargo_usd || 0) },
-          { aliases: ['abono_inicial_usd', 'abono'], value: Number(p.abono_encargo_usd || 0) },
-          { aliases: ['saldo_pendiente', 'saldo'], value: Number(p.saldo_encargo_usd || 0) },
-          { aliases: ['metodo_pago', 'metodo'], value: p.metodo_pago || '' },
-          { aliases: ['referencia', 'ref'], value: p.referencia || '' },
-          { aliases: ['agencia_envio', 'agencia'], value: p.agencia_envio || '' },
-          { aliases: ['direccion', 'destino'], value: p.direccion || '' },
-          { aliases: ['estado', 'estatus', 'status'], value: estadoInicial },
-          { aliases: ['guia', 'tracking'], value: 'Pendiente' }
-        ],
-        [
-          codigoPedido,
-          fechaDisplay,
-          p.cliente || '',
-          p.telefono_display || telNorm,
-          p.productos_encargo || '',
-          p.fecha_encargo || 'Sin fecha definida',
-          p.plan_encargo || '',
-          Number(p.total_encargo_usd || 0),
-          Number(p.abono_encargo_usd || 0),
-          Number(p.saldo_encargo_usd || 0),
-          p.metodo_pago || '',
-          p.referencia || '',
-          p.agencia_envio || '',
-          p.direccion || '',
-          estadoInicial,
-          'Pendiente'
-        ]
-      );
+      var rowEnc = [
+        fechaDisplay,
+        p.cliente || '',
+        telDisplay,
+        p.productos_encargo || '',
+        p.fecha_encargo || 'Sin fecha definida',
+        p.plan_encargo || '',
+        Number(p.total_encargo_usd || 0),
+        Number(p.abono_encargo_usd || 0),
+        Number(p.saldo_encargo_usd || 0),
+        estadoInicial,
+        'Confirmar al Cliente',
+        p.vendedor || 'WEB_VERIFICADA',
+        codigoPedido,
+        p.metodo_pago || '',
+        p.referencia || '',
+        p.agencia_envio || '',
+        p.direccion || '',
+        ''
+      ];
       escribirEnPrimeraFilaVacia(sheetEncargos, rowEnc);
     }
 
-    // 7. Registrar llave de idempotencia
+    // 7. Registrar idempotencia y auditoría
     escribirEnPrimeraFilaVacia(idemSheet, [requestId, codigoPedido, estadoInicial, fechaIso]);
     recordAudit(ss, 'ORDER_CREATED', codigoPedido, 'WEB_PUBLIC', 'Estado inicial: ' + estadoInicial);
 
@@ -736,13 +679,13 @@ function handleSubscribeVip(p) {
       return jsonOut('validation_error', 'Consentimiento comercial obligatorio.');
     }
 
+    // En producción Suscriptores tiene: [0]Fecha, [1]Nombre, [2]Telefono, [3]Interes, [4]Puntos, [5]Origen, [6]Accion
     var hm = getHeaderMap(sheet);
-    var colTel = findColIndex(hm, ['telefono', 'whatsapp', 'tel']);
-    if (colTel === -1) colTel = 2;
+    var colTel = findColIndex(hm, ['telefono', 'whatsapp', 'tel'], 2);
 
     var lastRow = sheet.getLastRow();
     if (lastRow >= 2) {
-      var rows = sheet.getRange(2, 1, lastRow - 1, Math.max(hm.count, 4)).getValues();
+      var rows = sheet.getRange(2, 1, lastRow - 1, Math.max(hm.count, 3)).getValues();
       for (var i = 0; i < rows.length; i++) {
         if (normalizePhone(rows[i][colTel]) === telNorm) {
           return jsonOut('success', 'Ya estás suscrito a MAVIKO Club.', {
@@ -753,23 +696,22 @@ function handleSubscribeVip(p) {
       }
     }
 
+    var fechaYmd = todayCaracasYmd();
     var fechaIso = p.fecha_aceptacion_iso || nowCaracasIso();
-    var row = buildRowByHeaders(
-      sheet,
-      [
-        { aliases: ['fecha', 'fecha_aceptacion', 'fecha_registro'], value: fechaIso },
-        { aliases: ['nombre', 'cliente'], value: p.nombre || '' },
-        { aliases: ['telefono', 'whatsapp', 'tel'], value: p.telefono_display || telNorm },
-        { aliases: ['email', 'correo'], value: p.email || '' },
-        { aliases: ['interes', 'categoria'], value: p.interes || 'Todo el Catálogo' },
-        { aliases: ['consentimiento', 'consentimiento_marketing'], value: 'SI' },
-        { aliases: ['bono_bienvenida', 'bienvenida_entregada'], value: 'SI' }
-      ],
-      [fechaIso, p.nombre || '', p.telefono_display || telNorm, p.interes || 'Todo el Catálogo', 'SI', p.email || '', 'SI']
-    );
+    var row = [
+      fechaYmd,
+      p.nombre || '',
+      p.telefono_display || telNorm,
+      p.interes || 'Todo el Catálogo',
+      10,
+      'VIP Bienvenida',
+      'Suscripción Verificada',
+      p.email || '',
+      'SI',
+      fechaIso
+    ];
     escribirEnPrimeraFilaVacia(sheet, row);
 
-    // Acreditar 10 puntos de bienvenida UNA SOLA VEZ en Points_Ledger
     var granted = grantPointsLedgerEntry(
       ss,
       'WELCOME-' + telNorm,
@@ -800,18 +742,20 @@ function handleAbandonedCart(p) {
     if (!telNorm) {
       return jsonOut('validation_error', 'Teléfono inválido.');
     }
+
+    // En producción Carritos_Abandonados tiene:
+    // [0]Fecha, [1]Nombre, [2]Telefono, [3]Total_USD, [4]Total_BS, [5]Productos, [6]Estado, [7]Consentimiento
     var fechaDisplay = p.fecha_display || nowCaracasDisplay();
-    var row = buildRowByHeaders(
-      sheet,
-      [
-        { aliases: ['fecha', 'fecha_hora'], value: fechaDisplay },
-        { aliases: ['nombre', 'cliente'], value: p.nombre || 'Cliente Web' },
-        { aliases: ['telefono', 'whatsapp'], value: p.telefono_display || telNorm },
-        { aliases: ['productos', 'detalle'], value: p.productos || '' },
-        { aliases: ['consentimiento'], value: 'SI' }
-      ],
-      [fechaDisplay, p.nombre || 'Cliente Web', p.telefono_display || telNorm, p.productos || '', 'SI']
-    );
+    var row = [
+      fechaDisplay,
+      p.nombre || 'Cliente Web',
+      p.telefono_display || telNorm,
+      Number(p.total_usd || 0),
+      Number(p.total_bs || 0),
+      p.productos || '',
+      'Pendiente de Contacto',
+      'SI'
+    ];
     escribirEnPrimeraFilaVacia(sheet, row);
     return jsonOut('success', 'Carrito abandonado registrado.');
   });
@@ -846,7 +790,6 @@ function handleCreateOtp(p) {
       'Created_At_ISO'
     ]);
 
-    // Invalidar códigos previos activos del mismo teléfono
     var lastRow = otpSheet.getLastRow();
     if (lastRow >= 2) {
       var rows = otpSheet.getRange(2, 1, lastRow - 1, 8).getValues();
@@ -857,7 +800,6 @@ function handleCreateOtp(p) {
       }
     }
 
-    // NUNCA almacenar el código OTP en texto plano en Google Sheets
     escribirEnPrimeraFilaVacia(otpSheet, [
       telNorm,
       otpHash,
@@ -869,7 +811,6 @@ function handleCreateOtp(p) {
       p.created_at_iso || nowCaracasIso()
     ]);
 
-    // Entrega del OTP según canal configurado (si aplica vía Apps Script)
     if (channel === 'email' && deliveryCode) {
       if (!email) {
         return jsonOut('validation_error', 'Correo requerido para envío de OTP.');
@@ -919,7 +860,6 @@ function handleVerifyOtp(p) {
     var lastRow = otpSheet.getLastRow();
     var rows = otpSheet.getRange(2, 1, lastRow - 1, 8).getValues();
 
-    // Buscar el OTP más reciente sin usar para el teléfono exacto
     var targetIdx = -1;
     for (var i = rows.length - 1; i >= 0; i--) {
       if (normalizePhone(rows[i][0]) === telNorm && String(rows[i][6]).toUpperCase() !== 'TRUE') {
@@ -963,7 +903,6 @@ function handleVerifyOtp(p) {
       return jsonOut('unauthorized', 'Código incorrecto.');
     }
 
-    // Consumir OTP atómicamente para impedir reutilización
     otpSheet.getRange(rowNum, 5).setValue(attempts + 1);
     otpSheet.getRange(rowNum, 7).setValue('TRUE');
     SpreadsheetApp.flush();
@@ -980,10 +919,8 @@ function handleGetAccountSummary(p) {
   }
 
   var pedidos = [];
-  collectOrdersForPhone(ss, SHEETS.VENTAS, telNorm, 'Compra', pedidos);
-  collectOrdersForPhone(ss, SHEETS.ENCARGOS, telNorm, 'Encargo', pedidos);
-
-  // Ordenar más recientes primero
+  collectVentasForPhone(ss, telNorm, pedidos);
+  collectEncargosForPhone(ss, telNorm, pedidos);
   pedidos.reverse();
 
   var puntosTotales = getConfirmedPointsBalance(ss, telNorm);
@@ -996,47 +933,88 @@ function handleGetAccountSummary(p) {
   });
 }
 
-function collectOrdersForPhone(ss, sheetName, telNorm, tipoLabel, targetArray) {
-  var sheet = ss.getSheetByName(sheetName);
+function collectVentasForPhone(ss, telNorm, targetArray) {
+  var sheet = ss.getSheetByName(SHEETS.VENTAS);
   if (!sheet || sheet.getLastRow() < 2) return;
 
   var hm = getHeaderMap(sheet);
-  var rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, hm.count).getValues();
+  var numCols = Math.max(hm.count, 16);
+  var rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, numCols).getValues();
 
-  var colCodigo = findColIndex(hm, ['id_venta', 'codigo_pedido', 'id_encargo', 'codigo', 'id']);
-  var colFecha = findColIndex(hm, ['fecha', 'fecha_hora']);
-  var colTel = findColIndex(hm, ['telefono', 'whatsapp', 'tel']);
-  var colProd = findColIndex(hm, ['productos', 'producto', 'detalle']);
-  var colTotal = findColIndex(hm, ['total_usd', 'total_encargo_usd', 'total', 'monto_usd']);
-  var colAgencia = findColIndex(hm, ['agencia_envio', 'agencia', 'envio']);
-  var colMetodo = findColIndex(hm, ['metodo_pago', 'metodo', 'pago']);
-  var colEstado = findColIndex(hm, ['estado', 'estatus', 'status']);
-  var colGuia = findColIndex(hm, ['guia', 'numero_guia', 'tracking']);
-  var colPuntos = findColIndex(hm, ['puntos', 'puntos_ganados']);
-
-  if (colTel === -1) return;
+  // Índices exactos de Registro_Ventas en producción como fallback
+  var colCodigo = findColIndex(hm, ['id_venta', 'codigo_pedido', 'codigo', 'id'], 0);
+  var colFecha = findColIndex(hm, ['fecha', 'fecha_hora'], 1);
+  var colTel = findColIndex(hm, ['telefono', 'whatsapp', 'tel'], 3);
+  var colMetodo = findColIndex(hm, ['metodo_pago', 'metodo', 'pago'], 4);
+  var colAgencia = findColIndex(hm, ['agencia_envio', 'agencia', 'envio'], 6);
+  var colTotal = findColIndex(hm, ['total_usd', 'total', 'monto_usd'], 8);
+  var colProd = findColIndex(hm, ['productos', 'producto', 'detalle'], 11);
+  var colEstado = findColIndex(hm, ['estado', 'estatus', 'status'], 12);
+  var colGuia = findColIndex(hm, ['guia', 'numero_guia', 'tracking'], 13);
+  var colPuntos = findColIndex(hm, ['puntos', 'puntos_ganados'], 14);
 
   for (var i = 0; i < rows.length; i++) {
     var r = rows[i];
-    // Coincidencia EXACTA de teléfono normalizado (nunca includes())
+    // Coincidencia EXACTA de teléfono normalizado (NUNCA .includes())
     if (normalizePhone(r[colTel]) !== telNorm) continue;
 
-    var estado = colEstado !== -1 ? String(r[colEstado] || 'Pendiente de pago') : 'Pendiente de pago';
-    var puntosMostrar = estado === 'Pago confirmado' || estado === 'En preparación' || estado === 'Enviado' || estado === 'Entregado'
-      ? Number(colPuntos !== -1 ? r[colPuntos] || 0 : 0)
-      : 0;
+    var estado = String(r[colEstado] || 'Pendiente de pago');
+    var esConfirmado =
+      estado === 'Pago confirmado' ||
+      estado === 'En preparación' ||
+      estado === 'Enviado' ||
+      estado === 'Entregado' ||
+      estado.indexOf('Pago confirmado') === 0;
 
     targetArray.push({
-      tipo: tipoLabel,
-      codigo: colCodigo !== -1 ? String(r[colCodigo] || '') : '',
-      fecha: colFecha !== -1 ? String(r[colFecha] || '') : '',
-      productos: colProd !== -1 ? String(r[colProd] || '') : '',
-      totalUSD: colTotal !== -1 ? Number(r[colTotal] || 0).toFixed(2) : '0.00',
-      agencia: colAgencia !== -1 ? String(r[colAgencia] || '') : '',
-      metodoPago: colMetodo !== -1 ? String(r[colMetodo] || '') : '',
+      tipo: 'Compra',
+      codigo: String(r[colCodigo] || ''),
+      fecha: String(r[colFecha] || ''),
+      productos: String(r[colProd] || ''),
+      totalUSD: parseMoney(r[colTotal]).toFixed(2),
+      agencia: String(r[colAgencia] || ''),
+      metodoPago: String(r[colMetodo] || ''),
       estado: estado,
-      guia: colGuia !== -1 ? String(r[colGuia] || 'Pendiente') : 'Pendiente',
-      puntos: puntosMostrar
+      guia: String(r[colGuia] || 'Pendiente') || 'Pendiente',
+      puntos: esConfirmado ? Math.max(0, parseInt(r[colPuntos] || 0, 10) || 0) : 0
+    });
+  }
+}
+
+function collectEncargosForPhone(ss, telNorm, targetArray) {
+  var sheet = ss.getSheetByName(SHEETS.ENCARGOS);
+  if (!sheet || sheet.getLastRow() < 2) return;
+
+  var hm = getHeaderMap(sheet);
+  var numCols = Math.max(hm.count, 12);
+  var rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, numCols).getValues();
+
+  // Índices exactos de Encargos_Web en producción como fallback
+  var colFecha = findColIndex(hm, ['fecha', 'fecha_hora'], 0);
+  var colTel = findColIndex(hm, ['telefono', 'whatsapp', 'tel'], 2);
+  var colProd = findColIndex(hm, ['producto', 'productos', 'articulos', 'detalle'], 3);
+  var colTotal = findColIndex(hm, ['total_encargo_usd', 'total_usd', 'total'], 6);
+  var colEstado = findColIndex(hm, ['estado', 'estatus', 'status'], 9);
+  var colCodigo = findColIndex(hm, ['codigo_pedido', 'id_encargo', 'codigo'], 12);
+  var colMetodo = findColIndex(hm, ['metodo_pago', 'metodo'], 13);
+  var colAgencia = findColIndex(hm, ['agencia_envio', 'agencia'], 15);
+  var colGuia = findColIndex(hm, ['guia', 'numero_guia', 'tracking'], 17);
+
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i];
+    if (normalizePhone(r[colTel]) !== telNorm) continue;
+
+    targetArray.push({
+      tipo: 'Encargo',
+      codigo: colCodigo < r.length ? String(r[colCodigo] || '') : '',
+      fecha: String(r[colFecha] || ''),
+      productos: String(r[colProd] || ''),
+      totalUSD: parseMoney(r[colTotal]).toFixed(2),
+      agencia: colAgencia < r.length ? String(r[colAgencia] || '') : '',
+      metodoPago: colMetodo < r.length ? String(r[colMetodo] || '') : '',
+      estado: String(r[colEstado] || 'Pendiente de pago'),
+      guia: (colGuia < r.length && r[colGuia]) ? String(r[colGuia]) : 'Pendiente',
+      puntos: 0
     });
   }
 }
@@ -1060,7 +1038,7 @@ function grantPointsLedgerEntry(ss, txId, telNorm, codigoPedido, tipo, puntosDel
     var existing = ledger.getRange(2, 1, lastRow - 1, 1).getValues();
     for (var i = 0; i < existing.length; i++) {
       if (String(existing[i][0]).trim() === txId) {
-        return false; // Transacción ya acreditada/revertida (previene doble abono)
+        return false;
       }
     }
   }
@@ -1092,52 +1070,58 @@ function getConfirmedPointsBalance(ss, telNorm) {
   return Math.max(0, Math.floor(total));
 }
 
+function getCouponColumns(sheet) {
+  var hm = getHeaderMap(sheet);
+  // Índices exactos observados en el Cupones_VIP real de producción:
+  // [0]Fecha, [1]Codigo, [2]Telefono, [3]Cliente/Restricciones, [4]Descuento, [5]MinCompra, [6]Vence, [7]Estado, [8]Codigo_Pedido, [9]Fecha_Redencion
+  return {
+    hm: hm,
+    colCod: findColIndex(hm, ['codigo', 'codigo_cupon', 'cupon'], 1),
+    colTel: findColIndex(hm, ['telefono', 'cliente_telefono', 'whatsapp', 'telefono_norm'], 2),
+    colDesc: findColIndex(hm, ['descuento_usd', 'descuento', 'monto_descuento'], 4),
+    colMin: findColIndex(hm, ['compra_minima', 'min_compra_usd', 'minimo'], 5),
+    colVence: findColIndex(hm, ['fecha_vencimiento', 'vence', 'expira'], 6),
+    colEstado: findColIndex(hm, ['estado', 'estatus', 'status'], 7),
+    colPedido: findColIndex(hm, ['codigo_pedido', 'pedido_redencion', 'pedido'], 8),
+    colFechaRed: findColIndex(hm, ['fecha_redencion', 'redimido_en'], 9)
+  };
+}
+
 function inspectCoupon(ss, codigo, telNorm, subtotalUSD) {
   var sheet = ss.getSheetByName(SHEETS.CUPONES);
   if (!sheet || sheet.getLastRow() < 2) {
     return { ok: false, message: 'Cupón no encontrado.' };
   }
 
-  var hm = getHeaderMap(sheet);
-  var rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, hm.count).getValues();
-
-  var colCod = findColIndex(hm, ['codigo', 'codigo_cupon', 'cupon']);
-  var colTel = findColIndex(hm, ['telefono', 'cliente_telefono', 'whatsapp', 'telefono_norm']);
-  var colDesc = findColIndex(hm, ['descuento_usd', 'descuento', 'monto_descuento']);
-  var colMin = findColIndex(hm, ['compra_minima', 'min_compra_usd', 'minimo']);
-  var colEstado = findColIndex(hm, ['estado', 'estatus', 'status']);
-  var colVence = findColIndex(hm, ['fecha_vencimiento', 'vence', 'expira']);
-
-  if (colCod === -1 || colEstado === -1) {
-    return { ok: false, message: 'Estructura de Cupones_VIP incompleta.' };
-  }
-
+  var cols = getCouponColumns(sheet);
+  var numCols = Math.max(cols.hm.count, 8);
+  var rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, numCols).getValues();
   var hoy = todayCaracasYmd();
+
   for (var i = 0; i < rows.length; i++) {
     var r = rows[i];
-    if (String(r[colCod] || '').trim().toUpperCase() !== codigo) continue;
+    if (String(r[cols.colCod] || '').trim().toUpperCase() !== codigo) continue;
 
-    // Validar dueño si el cupón está asociado a un teléfono
-    if (colTel !== -1 && String(r[colTel] || '').trim() !== '') {
-      if (normalizePhone(r[colTel]) !== telNorm) {
+    if (String(r[cols.colTel] || '').trim() !== '') {
+      if (normalizePhone(r[cols.colTel]) !== telNorm) {
         return { ok: false, message: 'Este cupón pertenece a otro cliente.' };
       }
     }
 
-    var estado = String(r[colEstado] || '').trim();
-    if (estado !== 'Disponible') {
-      return { ok: false, message: 'Este cupón ya fue ' + estado.toLowerCase() + ' o no está disponible.' };
+    var estadoRaw = String(r[cols.colEstado] || '').trim();
+    if (estadoRaw.toUpperCase() !== 'DISPONIBLE') {
+      return { ok: false, message: 'Este cupón ya fue ' + estadoRaw.toLowerCase() + ' o no está disponible.' };
     }
 
-    var vence = colVence !== -1 ? formatYmdMaybe(r[colVence]) : '';
+    var vence = formatYmdMaybe(r[cols.colVence]);
     if (vence && vence < hoy) {
-      sheet.getRange(i + 2, colEstado + 1).setValue('Vencido');
+      sheet.getRange(i + 2, cols.colEstado + 1).setValue('Vencido');
       SpreadsheetApp.flush();
       return { ok: false, message: 'Este cupón ha vencido.' };
     }
 
-    var desc = colDesc !== -1 ? Number(r[colDesc] || 0) : 0;
-    var minCompra = colMin !== -1 ? Number(r[colMin] || 0) : 0;
+    var desc = parseMoney(r[cols.colDesc]);
+    var minCompra = parseMoney(r[cols.colMin]);
     if (subtotalUSD > 0 && subtotalUSD < minCompra) {
       return {
         ok: false,
@@ -1148,9 +1132,9 @@ function inspectCoupon(ss, codigo, telNorm, subtotalUSD) {
     return {
       ok: true,
       rowNumber: i + 2,
-      colEstado: colEstado,
-      colPedido: findColIndex(hm, ['codigo_pedido', 'pedido_redencion', 'pedido']),
-      colFechaRed: findColIndex(hm, ['fecha_redencion', 'redimido_en']),
+      colEstado: cols.colEstado,
+      colPedido: cols.colPedido,
+      colFechaRed: cols.colFechaRed,
       coupon: {
         codigo: codigo,
         descuentoUSD: desc,
@@ -1179,21 +1163,18 @@ function reserveCouponAtomically(ss, codigo, telNorm, subtotalUSD, codigoPedido)
 function finalizeCouponForOrder(ss, codigoPedido, newState) {
   var sheet = ss.getSheetByName(SHEETS.CUPONES);
   if (!sheet || sheet.getLastRow() < 2) return;
-  var hm = getHeaderMap(sheet);
-  var colEstado = findColIndex(hm, ['estado', 'estatus', 'status']);
-  var colPedido = findColIndex(hm, ['codigo_pedido', 'pedido_redencion', 'pedido']);
-  var colFechaRed = findColIndex(hm, ['fecha_redencion', 'redimido_en']);
-  if (colEstado === -1 || colPedido === -1) return;
+  var cols = getCouponColumns(sheet);
+  var numCols = Math.max(cols.hm.count, cols.colPedido + 1);
+  var rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, numCols).getValues();
 
-  var rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, hm.count).getValues();
   for (var i = 0; i < rows.length; i++) {
-    if (String(rows[i][colPedido] || '').trim().toUpperCase() === codigoPedido) {
-      sheet.getRange(i + 2, colEstado + 1).setValue(newState);
-      if (newState === 'Utilizado' && colFechaRed !== -1) {
-        sheet.getRange(i + 2, colFechaRed + 1).setValue(nowCaracasIso());
+    if (String(rows[i][cols.colPedido] || '').trim().toUpperCase() === codigoPedido) {
+      sheet.getRange(i + 2, cols.colEstado + 1).setValue(newState);
+      if (newState === 'Utilizado' && cols.colFechaRed !== -1) {
+        sheet.getRange(i + 2, cols.colFechaRed + 1).setValue(nowCaracasIso());
       }
       if (newState === 'Disponible') {
-        sheet.getRange(i + 2, colPedido + 1).setValue('');
+        sheet.getRange(i + 2, cols.colPedido + 1).setValue('');
       }
       SpreadsheetApp.flush();
       return;
@@ -1204,30 +1185,23 @@ function finalizeCouponForOrder(ss, codigoPedido, newState) {
 function getActiveCouponsForPhone(ss, telNorm) {
   var sheet = ss.getSheetByName(SHEETS.CUPONES);
   if (!sheet || sheet.getLastRow() < 2) return [];
-  var hm = getHeaderMap(sheet);
-  var rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, hm.count).getValues();
-
-  var colCod = findColIndex(hm, ['codigo', 'codigo_cupon', 'cupon']);
-  var colTel = findColIndex(hm, ['telefono', 'cliente_telefono', 'whatsapp', 'telefono_norm']);
-  var colDesc = findColIndex(hm, ['descuento_usd', 'descuento', 'monto_descuento']);
-  var colMin = findColIndex(hm, ['compra_minima', 'min_compra_usd', 'minimo']);
-  var colEstado = findColIndex(hm, ['estado', 'estatus', 'status']);
-  var colVence = findColIndex(hm, ['fecha_vencimiento', 'vence', 'expira']);
-  if (colCod === -1 || colTel === -1 || colEstado === -1) return [];
-
+  var cols = getCouponColumns(sheet);
+  var numCols = Math.max(cols.hm.count, 8);
+  var rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, numCols).getValues();
   var hoy = todayCaracasYmd();
   var out = [];
+
   for (var i = 0; i < rows.length; i++) {
     var r = rows[i];
-    if (normalizePhone(r[colTel]) !== telNorm) continue;
-    if (String(r[colEstado] || '').trim() !== 'Disponible') continue;
-    var vence = colVence !== -1 ? formatYmdMaybe(r[colVence]) : '';
+    if (normalizePhone(r[cols.colTel]) !== telNorm) continue;
+    if (String(r[cols.colEstado] || '').trim().toUpperCase() !== 'DISPONIBLE') continue;
+    var vence = formatYmdMaybe(r[cols.colVence]);
     if (vence && vence < hoy) continue;
 
     out.push({
-      codigo: String(r[colCod] || '').trim().toUpperCase(),
-      descuentoUSD: colDesc !== -1 ? Number(r[colDesc] || 0) : 0,
-      minCompraUSD: colMin !== -1 ? Number(r[colMin] || 0) : 0,
+      codigo: String(r[cols.colCod] || '').trim().toUpperCase(),
+      descuentoUSD: parseMoney(r[cols.colDesc]),
+      minCompraUSD: parseMoney(r[cols.colMin]),
       vence: vence || null
     });
   }
@@ -1247,40 +1221,73 @@ function formatYmdMaybe(val) {
 // ======================== OPERACIONES ADMINISTRATIVAS PROTEGIDAS ========================
 
 function findOrderAcrossSheets(ss, codigoPedido) {
-  var names = [SHEETS.VENTAS, SHEETS.ENCARGOS];
-  for (var s = 0; s < names.length; s++) {
-    var sheet = ss.getSheetByName(names[s]);
-    if (!sheet || sheet.getLastRow() < 2) continue;
-    var hm = getHeaderMap(sheet);
-    var colCodigo = findColIndex(hm, ['id_venta', 'codigo_pedido', 'id_encargo', 'codigo', 'id']);
-    if (colCodigo === -1) continue;
+  // 1. Buscar en Registro_Ventas
+  var sheetV = ss.getSheetByName(SHEETS.VENTAS);
+  if (sheetV && sheetV.getLastRow() >= 2) {
+    var hmV = getHeaderMap(sheetV);
+    var numColsV = Math.max(hmV.count, 16);
+    var colCodV = findColIndex(hmV, ['id_venta', 'codigo_pedido', 'codigo', 'id'], 0);
+    var colTelV = findColIndex(hmV, ['telefono', 'whatsapp', 'tel'], 3);
+    var colMetV = findColIndex(hmV, ['metodo_pago', 'metodo', 'pago'], 4);
+    var colRefV = findColIndex(hmV, ['referencia', 'ref', 'referencia_pago'], 5);
+    var colTotV = findColIndex(hmV, ['total_usd', 'total', 'monto_usd'], 8);
+    var colEstV = findColIndex(hmV, ['estado', 'estatus', 'status'], 12);
+    var colGuiV = findColIndex(hmV, ['guia', 'numero_guia', 'tracking'], 13);
+    var colPtsV = findColIndex(hmV, ['puntos', 'puntos_ganados'], 14);
 
-    var rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, hm.count).getValues();
-    for (var i = 0; i < rows.length; i++) {
-      if (String(rows[i][colCodigo] || '').trim().toUpperCase() === codigoPedido) {
-        var colTel = findColIndex(hm, ['telefono', 'whatsapp', 'tel']);
-        var colTotal = findColIndex(hm, ['total_usd', 'total_encargo_usd', 'total', 'monto_usd']);
-        var colEstado = findColIndex(hm, ['estado', 'estatus', 'status']);
-        var colRef = findColIndex(hm, ['referencia', 'ref', 'referencia_pago']);
-        var colMetodo = findColIndex(hm, ['metodo_pago', 'metodo', 'pago']);
-        var colGuia = findColIndex(hm, ['guia', 'numero_guia', 'tracking']);
-        var colPuntos = findColIndex(hm, ['puntos', 'puntos_ganados']);
+    var rowsV = sheetV.getRange(2, 1, sheetV.getLastRow() - 1, numColsV).getValues();
+    for (var i = 0; i < rowsV.length; i++) {
+      if (String(rowsV[i][colCodV] || '').trim().toUpperCase() === codigoPedido) {
         return {
-          sheet: sheet,
-          sheetName: names[s],
+          sheet: sheetV,
+          sheetName: SHEETS.VENTAS,
           rowNumber: i + 2,
-          telefono: colTel !== -1 ? String(rows[i][colTel] || '') : '',
-          totalUSD: colTotal !== -1 ? Number(rows[i][colTotal] || 0) : 0,
-          estado: colEstado !== -1 ? String(rows[i][colEstado] || '') : '',
-          colEstado: colEstado,
-          colRef: colRef,
-          colMetodo: colMetodo,
-          colGuia: colGuia,
-          colPuntos: colPuntos
+          telefono: String(rowsV[i][colTelV] || ''),
+          totalUSD: parseMoney(rowsV[i][colTotV]),
+          estado: String(rowsV[i][colEstV] || ''),
+          colEstado: colEstV,
+          colRef: colRefV,
+          colMetodo: colMetV,
+          colGuia: colGuiV,
+          colPuntos: colPtsV
         };
       }
     }
   }
+
+  // 2. Buscar en Encargos_Web
+  var sheetE = ss.getSheetByName(SHEETS.ENCARGOS);
+  if (sheetE && sheetE.getLastRow() >= 2) {
+    var hmE = getHeaderMap(sheetE);
+    var numColsE = Math.max(hmE.count, 18);
+    var colTelE = findColIndex(hmE, ['telefono', 'whatsapp', 'tel'], 2);
+    var colTotE = findColIndex(hmE, ['total_encargo_usd', 'total_usd', 'total'], 6);
+    var colEstE = findColIndex(hmE, ['estado', 'estatus', 'status'], 9);
+    var colCodE = findColIndex(hmE, ['codigo_pedido', 'id_encargo', 'codigo'], 12);
+    var colMetE = findColIndex(hmE, ['metodo_pago', 'metodo'], 13);
+    var colRefE = findColIndex(hmE, ['referencia', 'ref'], 14);
+    var colGuiE = findColIndex(hmE, ['guia', 'numero_guia', 'tracking'], 17);
+
+    var rowsE = sheetE.getRange(2, 1, sheetE.getLastRow() - 1, numColsE).getValues();
+    for (var j = 0; j < rowsE.length; j++) {
+      if (String(rowsE[j][colCodE] || '').trim().toUpperCase() === codigoPedido) {
+        return {
+          sheet: sheetE,
+          sheetName: SHEETS.ENCARGOS,
+          rowNumber: j + 2,
+          telefono: String(rowsE[j][colTelE] || ''),
+          totalUSD: parseMoney(rowsE[j][colTotE]),
+          estado: String(rowsE[j][colEstE] || ''),
+          colEstado: colEstE,
+          colRef: colRefE,
+          colMetodo: colMetE,
+          colGuia: colGuiE,
+          colPuntos: -1
+        };
+      }
+    }
+  }
+
   return null;
 }
 
@@ -1325,7 +1332,6 @@ function handleAdminConfirmPayment(p) {
       found.sheet.getRange(found.rowNumber, found.colPuntos + 1).setValue(puntosCalculados);
     }
 
-    // Marcar cupón reservado como Utilizado
     finalizeCouponForOrder(ss, codigo, 'Utilizado');
     SpreadsheetApp.flush();
 
@@ -1392,16 +1398,17 @@ function handleAdminCancelOrRefund(p, targetState) {
       found.sheet.getRange(found.rowNumber, found.colEstado + 1).setValue(targetState);
     }
 
-    // Si este pedido había acreditado puntos previamente, revertirlos una sola vez
     var telNorm = normalizePhone(found.telefono);
     var puntosRevertidos = 0;
     var ledger = ss.getSheetByName(SHEETS.POINTS_LEDGER);
     if (telNorm && ledger && ledger.getLastRow() >= 2) {
       var rows = ledger.getRange(2, 1, ledger.getLastRow() - 1, 6).getValues();
       var creditTxId = 'ORDER-CREDIT-' + codigo;
+      var legacyTxId = 'LEGACY-VENTA-' + codigo;
       var creditedPts = 0;
       for (var i = 0; i < rows.length; i++) {
-        if (String(rows[i][0]).trim() === creditTxId) {
+        var tx = String(rows[i][0]).trim();
+        if (tx === creditTxId || tx === legacyTxId) {
           creditedPts = Number(rows[i][5] || 0);
           break;
         }
@@ -1425,7 +1432,6 @@ function handleAdminCancelOrRefund(p, targetState) {
       found.sheet.getRange(found.rowNumber, found.colPuntos + 1).setValue(0);
     }
 
-    // Liberar cupón si estaba Reservado
     finalizeCouponForOrder(ss, codigo, 'Disponible');
     SpreadsheetApp.flush();
 
@@ -1477,12 +1483,11 @@ function handleAdminManageCoupon(p) {
     var op = String(p.operacion || 'create');
     var codigo = String(p.codigo || '').trim().toUpperCase();
     var operador = String(p.operador || 'ADMIN');
-    var hm = getHeaderMap(sheet);
+    var cols = getCouponColumns(sheet);
 
     if (op === 'create') {
-      var colCod = findColIndex(hm, ['codigo', 'codigo_cupon', 'cupon']);
-      if (colCod !== -1 && sheet.getLastRow() >= 2) {
-        var existing = sheet.getRange(2, colCod + 1, sheet.getLastRow() - 1, 1).getValues();
+      if (sheet.getLastRow() >= 2) {
+        var existing = sheet.getRange(2, cols.colCod + 1, sheet.getLastRow() - 1, 1).getValues();
         for (var i = 0; i < existing.length; i++) {
           if (String(existing[i][0] || '').trim().toUpperCase() === codigo) {
             return jsonOut('validation_error', 'Ya existe un cupón con el código ' + codigo + '.');
@@ -1490,52 +1495,37 @@ function handleAdminManageCoupon(p) {
         }
       }
 
-      var row = buildRowByHeaders(
-        sheet,
-        [
-          { aliases: ['codigo', 'codigo_cupon', 'cupon'], value: codigo },
-          { aliases: ['telefono', 'cliente_telefono', 'whatsapp', 'telefono_norm'], value: p.telefono_normalizado || '' },
-          { aliases: ['fecha_creacion', 'creado_en'], value: nowCaracasIso() },
-          { aliases: ['fecha_vencimiento', 'vence', 'expira'], value: p.vence || '' },
-          { aliases: ['estado', 'estatus', 'status'], value: 'Disponible' },
-          { aliases: ['descuento_usd', 'descuento', 'monto_descuento'], value: Number(p.descuento_usd || 0) },
-          { aliases: ['compra_minima', 'min_compra_usd', 'minimo'], value: Number(p.min_compra_usd || 0) },
-          { aliases: ['restricciones'], value: p.restricciones || '' },
-          { aliases: ['codigo_pedido', 'pedido_redencion', 'pedido'], value: '' },
-          { aliases: ['fecha_redencion', 'redimido_en'], value: '' }
-        ],
-        [
-          codigo,
-          p.telefono_normalizado || '',
-          nowCaracasIso(),
-          p.vence || '',
-          'Disponible',
-          Number(p.descuento_usd || 0),
-          Number(p.min_compra_usd || 0),
-          p.restricciones || '',
-          '',
-          ''
-        ]
-      );
+      // Respeta orden EXACTO de producción en Cupones_VIP:
+      // [0]Fecha, [1]Codigo, [2]Telefono, [3]Restricciones, [4]Descuento, [5]MinCompra, [6]Vence, [7]Estado, [8]Pedido, [9]FechaRedencion
+      var row = [
+        nowCaracasIso(),
+        codigo,
+        p.telefono_normalizado || '',
+        p.restricciones || '',
+        Number(p.descuento_usd || 0),
+        Number(p.min_compra_usd || 0),
+        p.vence || '',
+        'Disponible',
+        '',
+        ''
+      ];
       escribirEnPrimeraFilaVacia(sheet, row);
       recordAudit(ss, 'ADMIN_CREATE_COUPON', codigo, operador, 'Descuento USD: ' + p.descuento_usd);
       return jsonOut('success', 'Cupón creado.', { codigo: codigo, estado: 'Disponible' });
     }
 
-    // update_status
     var nuevoEstado = String(p.estado || '').trim();
     if (COUPON_STATES.indexOf(nuevoEstado) === -1) {
       return jsonOut('validation_error', 'Estado de cupón inválido.');
     }
-    var colC = findColIndex(hm, ['codigo', 'codigo_cupon', 'cupon']);
-    var colE = findColIndex(hm, ['estado', 'estatus', 'status']);
-    if (colC === -1 || colE === -1 || sheet.getLastRow() < 2) {
+    if (sheet.getLastRow() < 2) {
       return jsonOut('not_found', 'Cupón no encontrado.');
     }
-    var rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, hm.count).getValues();
+    var numCols = Math.max(cols.hm.count, 8);
+    var rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, numCols).getValues();
     for (var r = 0; r < rows.length; r++) {
-      if (String(rows[r][colC] || '').trim().toUpperCase() === codigo) {
-        sheet.getRange(r + 2, colE + 1).setValue(nuevoEstado);
+      if (String(rows[r][cols.colCod] || '').trim().toUpperCase() === codigo) {
+        sheet.getRange(r + 2, cols.colEstado + 1).setValue(nuevoEstado);
         SpreadsheetApp.flush();
         recordAudit(ss, 'ADMIN_UPDATE_COUPON', codigo, operador, 'Estado: ' + nuevoEstado);
         return jsonOut('success', 'Estado del cupón actualizado.', { codigo: codigo, estado: nuevoEstado });
@@ -1545,13 +1535,86 @@ function handleAdminManageCoupon(p) {
   });
 }
 
+// ======================== MIGRACIÓN IDEMPOTENTE DE PUNTOS HISTÓRICOS ========================
+
+/**
+ * Importa de forma segura e idempotente (sin duplicar nunca) los puntos de ventas
+ * confirmadas previas y bonos de Suscriptores hacia Points_Ledger.
+ */
+function migrarPuntosHistoricosAPointsLedger() {
+  var ss = getSpreadsheet();
+  var importados = 0;
+
+  var sheetVentas = ss.getSheetByName(SHEETS.VENTAS);
+  if (sheetVentas && sheetVentas.getLastRow() >= 2) {
+    var rowsV = sheetVentas.getRange(2, 1, sheetVentas.getLastRow() - 1, 15).getValues();
+    for (var i = 0; i < rowsV.length; i++) {
+      var idVenta = String(rowsV[i][0] || '').trim().toUpperCase();
+      var telNorm = normalizePhone(rowsV[i][3]);
+      var estado = String(rowsV[i][12] || '');
+      var pts = parseInt(rowsV[i][14] || 0, 10) || 0;
+      var esConfirmado =
+        estado === 'Pago confirmado' ||
+        estado === 'En preparación' ||
+        estado === 'Enviado' ||
+        estado === 'Entregado' ||
+        estado.indexOf('Pago confirmado') === 0;
+      if (idVenta && telNorm && pts > 0 && esConfirmado) {
+        if (
+          grantPointsLedgerEntry(
+            ss,
+            'LEGACY-VENTA-' + idVenta,
+            telNorm,
+            idVenta,
+            'COMPRA_CONFIRMADA',
+            pts,
+            'MIGRACION_V2',
+            'Importación histórica confirmada'
+          )
+        ) {
+          importados++;
+        }
+      }
+    }
+  }
+
+  var sheetSusc = ss.getSheetByName(SHEETS.SUSCRIPTORES);
+  if (sheetSusc && sheetSusc.getLastRow() >= 2) {
+    var rowsS = sheetSusc.getRange(2, 1, sheetSusc.getLastRow() - 1, 5).getValues();
+    for (var j = 0; j < rowsS.length; j++) {
+      var telS = normalizePhone(rowsS[j][2]);
+      var ptsS = parseInt(rowsS[j][4] || 10, 10) || 10;
+      if (telS && ptsS > 0) {
+        if (
+          grantPointsLedgerEntry(
+            ss,
+            'WELCOME-' + telS,
+            telS,
+            '',
+            'BIENVENIDA_VIP',
+            ptsS,
+            'MIGRACION_V2',
+            'Bono de bienvenida histórico'
+          )
+        ) {
+          importados++;
+        }
+      }
+    }
+  }
+
+  recordAudit(ss, 'MIGRATE_LEGACY_POINTS', 'POINTS_LEDGER', 'ADMIN', 'Registros importados: ' + importados);
+  return importados;
+}
+
 // ======================== MENÚ ADMINISTRATIVO EN GOOGLE SHEETS ========================
 
 function onOpen() {
   try {
     SpreadsheetApp.getUi()
       .createMenu('MAVIKO Admin')
-      .addItem('Inicializar hojas auxiliares de seguridad', 'mavikoInicializarHojasAuxiliares')
+      .addItem('1. Inicializar hojas auxiliares de seguridad', 'mavikoInicializarHojasAuxiliares')
+      .addItem('2. Migrar puntos históricos confirmados (idempotente)', 'mavikoEjecutarMigracionPuntos')
       .addSeparator()
       .addItem('Confirmar pago de fila seleccionada (+Puntos)', 'mavikoConfirmarPagoFilaSeleccionada')
       .addItem('Cancelar pedido de fila seleccionada (-Puntos)', 'mavikoCancelarFilaSeleccionada')
@@ -1573,6 +1636,11 @@ function mavikoInicializarHojasAuxiliares() {
   SpreadsheetApp.getUi().alert('Hojas auxiliares verificadas/creadas sin alterar tus hojas actuales.');
 }
 
+function mavikoEjecutarMigracionPuntos() {
+  var count = migrarPuntosHistoricosAPointsLedger();
+  SpreadsheetApp.getUi().alert('Migración completada sin duplicados. Registros importados a Points_Ledger: ' + count);
+}
+
 function mavikoConfirmarPagoFilaSeleccionada() {
   var ui = SpreadsheetApp.getUi();
   var sheet = SpreadsheetApp.getActiveSheet();
@@ -1582,11 +1650,8 @@ function mavikoConfirmarPagoFilaSeleccionada() {
     return;
   }
   var hm = getHeaderMap(sheet);
-  var colCod = findColIndex(hm, ['id_venta', 'codigo_pedido', 'id_encargo', 'codigo', 'id']);
-  if (colCod === -1) {
-    ui.alert('No se encontró la columna de Código de Pedido en esta hoja.');
-    return;
-  }
+  var defaultCodCol = sheet.getName() === SHEETS.ENCARGOS ? 12 : 0;
+  var colCod = findColIndex(hm, ['id_venta', 'codigo_pedido', 'id_encargo', 'codigo', 'id'], defaultCodCol);
   var codigo = String(sheet.getRange(row, colCod + 1).getValue() || '').trim();
   if (!codigo) {
     ui.alert('La fila seleccionada no tiene código de pedido.');
@@ -1614,8 +1679,9 @@ function mavikoCambiarEstadoFilaSeleccionada(estadoDestino) {
     return;
   }
   var hm = getHeaderMap(sheet);
-  var colCod = findColIndex(hm, ['id_venta', 'codigo_pedido', 'id_encargo', 'codigo', 'id']);
-  var codigo = colCod !== -1 ? String(sheet.getRange(row, colCod + 1).getValue() || '').trim() : '';
+  var defaultCodCol = sheet.getName() === SHEETS.ENCARGOS ? 12 : 0;
+  var colCod = findColIndex(hm, ['id_venta', 'codigo_pedido', 'id_encargo', 'codigo', 'id'], defaultCodCol);
+  var codigo = String(sheet.getRange(row, colCod + 1).getValue() || '').trim();
   if (!codigo) {
     ui.alert('La fila seleccionada no tiene código de pedido.');
     return;
