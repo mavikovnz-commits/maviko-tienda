@@ -1,6 +1,6 @@
 {
   "name": "maviko-tienda",
-  "version": "2.0.0",
+  "version": "2.2.1",
   "private": true,
   "description": "MAVIKO Tienda Oficial — Storefront + Vercel Serverless Security Layer + Google Apps Script Backend",
   "scripts": {

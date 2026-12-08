@@ -1945,3 +1945,101 @@ test('Sección 4 (Inventario atómico): dos compras simultáneas por la última 
   assert.equal(buy3.statusCode, 200);
   assert.equal(lastUnitRow[5], 'Única:0');
 });
+
+// ======================== PARCHE v2.2.1: FÓRMULAS EN CATALOGO_WEB =====================
+
+test('Parche v2.2.1 (Fórmulas en Catalogo_Web): reserva atómica por última unidad SIN sobrescribir fórmulas y libera al cancelar', async () => {
+  const { handlers, runtime } = buildTestSuite();
+  const adminAuth = { authorization: `Bearer ${TEST_ENV.ADMIN_API_SECRET}` };
+
+  // Simular que la celda Stock_Tallas (col 6, fila 4 -> LAST-UNIT-01) proviene de una fórmula vinculada a Inventario_Stock
+  const catSheet = runtime.sheets.get('Catalogo_Web');
+  const lastUnitRowIdx = catSheet._rows.findIndex((r) => r[0] === 'LAST-UNIT-01');
+  const rowNum = lastUnitRowIdx + 1; // 1-indexed
+  const originalFormula = '=BUSCARV(A4,Inventario_Stock!A:C,3,FALSO)';
+  catSheet._formulas.set(`${rowNum}:6`, originalFormula);
+
+  // 1. Dos compras simultáneas por la última unidad -> solo 1 gana
+  const buy1 = createMockRes();
+  const buy2 = createMockRes();
+  await Promise.all([
+    handlers.orders(
+      createMockReq({
+        method: 'POST',
+        ip: '198.51.100.211',
+        body: {
+          action: 'create',
+          request_id: 'req_formula_race_buyer_1',
+          cliente: 'Formula Buyer 1',
+          telefono: '0412-9101111',
+          metodo_pago: 'Pago Móvil',
+          agencia_envio: 'Retiro en Tienda',
+          items: [{ id: 'LAST-UNIT-01', tallaSeleccionada: 'Única', cantidad: 1, modalidad: 'Inmediata' }]
+        }
+      }),
+      buy1
+    ),
+    handlers.orders(
+      createMockReq({
+        method: 'POST',
+        ip: '198.51.100.212',
+        body: {
+          action: 'create',
+          request_id: 'req_formula_race_buyer_2',
+          cliente: 'Formula Buyer 2',
+          telefono: '0412-9102222',
+          metodo_pago: 'Pago Móvil',
+          agencia_envio: 'Retiro en Tienda',
+          items: [{ id: 'LAST-UNIT-01', tallaSeleccionada: 'Única', cantidad: 1, modalidad: 'Inmediata' }]
+        }
+      }),
+      buy2
+    )
+  ]);
+
+  const codes = [buy1.statusCode, buy2.statusCode].sort((a, b) => a - b);
+  assert.deepEqual(codes, [200, 400], 'Exactamente una compra debe ganar incluso cuando Stock_Tallas es fórmula');
+
+  // 2. Verificar que la fórmula en Catalogo_Web quedó 100% intacta (jamás sobrescrita)
+  assert.equal(
+    catSheet._formulas.get(`${rowNum}:6`),
+    originalFormula,
+    'La fórmula de Catalogo_Web NUNCA debe sobrescribirse al reservar inventario'
+  );
+
+  // 3. Cancelar el pedido ganador -> libera la reserva en Inventory_Reservations manteniendo intacta la fórmula
+  const winnerCode = (buy1.statusCode === 200 ? buy1 : buy2).json().data.codigo_pedido;
+  const rCancel = createMockRes();
+  await handlers.admin(
+    createMockReq({
+      method: 'POST',
+      headers: adminAuth,
+      body: { action: 'cancel_order', codigo_pedido: winnerCode, motivo: 'Cancelación prueba fórmula' }
+    }),
+    rCancel
+  );
+  assert.equal(rCancel.statusCode, 200);
+  assert.equal(rCancel.json().data.stockRestaurado, 1);
+  assert.equal(catSheet._formulas.get(`${rowNum}:6`), originalFormula, 'La fórmula sigue intacta tras cancelar');
+
+  // 4. Nueva compra posterior vuelve a pasar limpiamente
+  const buy3 = createMockRes();
+  await handlers.orders(
+    createMockReq({
+      method: 'POST',
+      ip: '198.51.100.213',
+      body: {
+        action: 'create',
+        request_id: 'req_formula_race_buyer_3',
+        cliente: 'Formula Buyer 3',
+        telefono: '0412-9103333',
+        metodo_pago: 'Pago Móvil',
+        agencia_envio: 'Retiro en Tienda',
+        items: [{ id: 'LAST-UNIT-01', tallaSeleccionada: 'Única', cantidad: 1, modalidad: 'Inmediata' }]
+      }
+    }),
+    buy3
+  );
+  assert.equal(buy3.statusCode, 200);
+  assert.equal(catSheet._formulas.get(`${rowNum}:6`), originalFormula);
+});

@@ -2629,6 +2629,11 @@ async function enviarPedidoWhatsApp() {
     const payload = await resp.json();
 
     if (!resp.ok || !payload.ok || !payload.data?.codigo_pedido) {
+      // En errores 4xx (validación, stock insuficiente, cupón inválido o conflicto) regenerar request_id
+      // para evitar 409 Conflict si el cliente corrige sus datos; conservarlo solo en 5xx para recuperación.
+      if (resp.status >= 400 && resp.status < 500) {
+        pendingOrderRequestId = null;
+      }
       mostrarToast(
         payload?.message || 'No pudimos registrar tu solicitud. Revisa los datos e intenta nuevamente.',
         'Solicitud no completada',
@@ -3170,6 +3175,7 @@ function aplicarCuponDesdeModal(codigo, descuentoUSD, minCompraUSD) {
     descuentoUSD: parseFloat(descuentoUSD),
     minCompraUSD: parseFloat(minCompraUSD)
   };
+  pendingOrderRequestId = null;
   const inputCupon = document.getElementById('inputCodigoCupon');
   if (inputCupon) inputCupon.value = cuponAplicado.codigo;
   toggleModalPedidos(false);
@@ -3228,6 +3234,7 @@ async function validarYAplicarCupon() {
       descuentoUSD: Number(payload.data.descuentoUSD || 0),
       minCompraUSD: Number(payload.data.minCompraUSD || 0)
     };
+    pendingOrderRequestId = null;
     actualizarCarritoUI();
   } catch (e) {
     cuponAplicado = null;

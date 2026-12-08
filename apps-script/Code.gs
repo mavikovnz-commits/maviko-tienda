@@ -118,7 +118,7 @@ var ADMIN_ACTIONS = {
 function doGet() {
   return jsonOut('success', 'MAVIKO Backend activo. Consultas privadas requieren sesión verificada vía API.', {
     service: 'maviko-backend',
-    version: '2.2.0',
+    version: '2.2.1',
     timezone: MAVIKO_TZ
   });
 }
@@ -776,9 +776,32 @@ function hasActiveInventoryReservation(ss, codigoPedido) {
   return false;
 }
 
+function _getActiveReservedInventoryMap(ss) {
+  var out = {};
+  var sheet = ss.getSheetByName(SHEETS.INVENTORY_RESERVATIONS);
+  if (!sheet || sheet.getLastRow() < 2) return out;
+  var rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, 6).getValues();
+  for (var i = 0; i < rows.length; i++) {
+    var st = String(rows[i][5] || '').trim().toUpperCase();
+    if (st !== 'RESERVADO') continue;
+    var pid = String(rows[i][1] || '').trim().toLowerCase();
+    var talla = String(rows[i][3] || '').trim().toLowerCase();
+    var qty = Math.max(0, parseInt(rows[i][4], 10) || 0);
+    if (!pid || qty <= 0) continue;
+    var exactKey = pid + '||' + talla;
+    var wildKey = pid + '||*';
+    out[exactKey] = (out[exactKey] || 0) + qty;
+    out[wildKey] = (out[wildKey] || 0) + qty;
+  }
+  return out;
+}
+
 /**
  * Reserva stock de forma atómica bajo el bloqueo activo de handleCreateOrder.
  * Valida TODOS los artículos contra Catalogo_Web antes de descontar una sola unidad.
+ * v2.2.1: Si la celda Stock_Tallas contiene una fórmula (=...), NO la sobrescribe;
+ * descuenta contra reservas activas en Inventory_Reservations para impedir sobreventa
+ * preservando intactas las fórmulas vinculadas a Inventario_Stock.
  */
 function _reserveInventoryUnlocked(ss, codigoPedido, itemsInmediata) {
   if (!Array.isArray(itemsInmediata) || itemsInmediata.length === 0) {
@@ -802,7 +825,11 @@ function _reserveInventoryUnlocked(ss, codigoPedido, itemsInmediata) {
   var colActivo = findColIndex(hm, ['activo', 'disponible_web', 'publicado'], -1);
 
   var numCols = Math.max(hm.count, colStock + 1, colActivo + 1, 6);
-  var rows = catalogSheet.getRange(2, 1, catalogSheet.getLastRow() - 1, numCols).getValues();
+  var numDataRows = catalogSheet.getLastRow() - 1;
+  var rows = catalogSheet.getRange(2, 1, numDataRows, numCols).getValues();
+  var stockRange = catalogSheet.getRange(2, colStock + 1, numDataRows, 1);
+  var stockFormulas = typeof stockRange.getFormulas === 'function' ? stockRange.getFormulas() : [];
+  var activeReservedMap = _getActiveReservedInventoryMap(ss);
 
   // Agrupar cantidades solicitadas por (productoId, talla) para evitar bypass dividiendo en varias líneas
   var grouped = {};
@@ -830,12 +857,30 @@ function _reserveInventoryUnlocked(ss, codigoPedido, itemsInmediata) {
     if (!rowId) continue;
     var activeVal = colActivo !== -1 ? String(rows[r][colActivo] || '').trim().toUpperCase() : 'SI';
     var isInactive = activeVal === 'NO' || activeVal === 'FALSE' || activeVal === '0' || activeVal === 'INACTIVO';
+    var rawFormula = stockFormulas[r] && stockFormulas[r][0] ? String(stockFormulas[r][0]).trim() : '';
+    var hasFormula = rawFormula.indexOf('=') === 0;
+    var parsedStock = parseStockTallasCell(rows[r][colStock]);
+
+    // Si Stock_Tallas proviene de una fórmula, restar reservas activas sin modificar la celda de fórmula
+    if (hasFormula) {
+      var pidLow = rowId.toLowerCase();
+      if (parsedStock.mode === 'integer') {
+        parsedStock.total = Math.max(0, parsedStock.total - (activeReservedMap[pidLow + '||*'] || 0));
+      } else {
+        for (var e = 0; e < parsedStock.entries.length; e++) {
+          var tLow = String(parsedStock.entries[e].talla || '').trim().toLowerCase();
+          parsedStock.entries[e].qty = Math.max(0, parsedStock.entries[e].qty - (activeReservedMap[pidLow + '||' + tLow] || 0));
+        }
+      }
+    }
+
     rowStateByPid[rowId.toLowerCase()] = {
       rowNumber: r + 2,
       id: rowId,
       nombre: String(rows[r][colNombre] || rowId),
       inactive: isInactive,
-      parsedStock: parseStockTallasCell(rows[r][colStock]),
+      hasFormula: hasFormula,
+      parsedStock: parsedStock,
       originalCellValue: rows[r][colStock],
       modified: false
     };
@@ -920,7 +965,7 @@ function _reserveInventoryUnlocked(ss, codigoPedido, itemsInmediata) {
     }
   }
 
-  // Fase 2: Aplicar descuentos en Catalogo_Web y registrar en Inventory_Reservations (con reversión si falla a mitad)
+  // Fase 2: Aplicar descuentos en Catalogo_Web (solo en celdas sin fórmula) y registrar en Inventory_Reservations
   var resSheet = getOrCreateAuxSheet(ss, SHEETS.INVENTORY_RESERVATIONS, INVENTORY_RESERVATION_HEADERS);
   var writtenCatalogRows = [];
   var nowIso = nowCaracasIso();
@@ -929,12 +974,14 @@ function _reserveInventoryUnlocked(ss, codigoPedido, itemsInmediata) {
     var pidKeys = Object.keys(rowStateByPid);
     for (var pIdx = 0; pIdx < pidKeys.length; pIdx++) {
       var st = rowStateByPid[pidKeys[pIdx]];
-      if (!st.modified) continue;
+      if (!st.modified || st.hasFormula) continue;
       var nextVal = formatStockTallasCell(st.parsedStock);
       catalogSheet.getRange(st.rowNumber, colStock + 1).setValue(nextVal);
       writtenCatalogRows.push({ rowNumber: st.rowNumber, originalCellValue: st.originalCellValue });
     }
-    SpreadsheetApp.flush();
+    if (writtenCatalogRows.length > 0) {
+      SpreadsheetApp.flush();
+    }
 
     for (var eIdx = 0; eIdx < reservationEntries.length; eIdx++) {
       var entry = reservationEntries[eIdx];
@@ -1019,14 +1066,19 @@ function _releaseInventoryUnlocked(ss, codigoPedido) {
     var colId = findColIndex(hm, ['id', 'sku', 'codigo'], 0);
     var colStock = findColIndex(hm, ['stock_tallas', 'stock', 'disponibilidad'], 5);
     var numCols = Math.max(hm.count, colStock + 1, 6);
-    var catRows = catalogSheet.getRange(2, 1, catalogSheet.getLastRow() - 1, numCols).getValues();
+    var numCatRows = catalogSheet.getLastRow() - 1;
+    var catRows = catalogSheet.getRange(2, 1, numCatRows, numCols).getValues();
+    var stockRelRange = catalogSheet.getRange(2, colStock + 1, numCatRows, 1);
+    var stockRelFormulas = typeof stockRelRange.getFormulas === 'function' ? stockRelRange.getFormulas() : [];
 
     var catIndex = {};
     for (var r = 0; r < catRows.length; r++) {
       var rid = String(catRows[r][colId] || '').trim().toLowerCase();
       if (rid) {
+        var relFormula = stockRelFormulas[r] && stockRelFormulas[r][0] ? String(stockRelFormulas[r][0]).trim() : '';
         catIndex[rid] = {
           rowNumber: r + 2,
+          hasFormula: relFormula.indexOf('=') === 0,
           parsed: parseStockTallasCell(catRows[r][colStock]),
           dirty: false
         };
@@ -1038,22 +1090,24 @@ function _releaseInventoryUnlocked(ss, codigoPedido) {
       if (item.cantidad <= 0) continue;
       var target = catIndex[item.id.toLowerCase()];
       if (target) {
-        if (target.parsed.mode === 'integer') {
-          target.parsed.total += item.cantidad;
-          target.dirty = true;
-        } else {
-          var foundTalla = false;
-          for (var t = 0; t < target.parsed.entries.length; t++) {
-            if (String(target.parsed.entries[t].talla).trim().toUpperCase() === item.talla.toUpperCase()) {
-              target.parsed.entries[t].qty += item.cantidad;
-              foundTalla = true;
-              break;
+        if (!target.hasFormula) {
+          if (target.parsed.mode === 'integer') {
+            target.parsed.total += item.cantidad;
+            target.dirty = true;
+          } else {
+            var foundTalla = false;
+            for (var t = 0; t < target.parsed.entries.length; t++) {
+              if (String(target.parsed.entries[t].talla).trim().toUpperCase() === item.talla.toUpperCase()) {
+                target.parsed.entries[t].qty += item.cantidad;
+                foundTalla = true;
+                break;
+              }
             }
+            if (!foundTalla && item.talla) {
+              target.parsed.entries.push({ talla: item.talla, qty: item.cantidad });
+            }
+            target.dirty = true;
           }
-          if (!foundTalla && item.talla) {
-            target.parsed.entries.push({ talla: item.talla, qty: item.cantidad });
-          }
-          target.dirty = true;
         }
         restoredUnits += item.cantidad;
       }
@@ -1063,7 +1117,7 @@ function _releaseInventoryUnlocked(ss, codigoPedido) {
 
     var keys = Object.keys(catIndex);
     for (var k = 0; k < keys.length; k++) {
-      if (catIndex[keys[k]].dirty) {
+      if (catIndex[keys[k]].dirty && !catIndex[keys[k]].hasFormula) {
         catalogSheet
           .getRange(catIndex[keys[k]].rowNumber, colStock + 1)
           .setValue(formatStockTallasCell(catIndex[keys[k]].parsed));

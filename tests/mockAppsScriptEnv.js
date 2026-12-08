@@ -75,6 +75,23 @@ function createMockAppsScriptRuntime(initialProperties = {}) {
       return this.getValues()[0][0];
     }
 
+    getFormulas() {
+      const out = [];
+      for (let r = 0; r < this.numRows; r++) {
+        const line = [];
+        for (let c = 0; c < this.numCols; c++) {
+          const key = `${this.startRow + r}:${this.startCol + c}`;
+          line.push(this.sheet._formulas.get(key) || '');
+        }
+        out.push(line);
+      }
+      return out;
+    }
+
+    getFormula() {
+      return this.getFormulas()[0][0];
+    }
+
     setValues(matrix) {
       triggerWriteFailureIfConfigured(this.sheet.name, {
         startRow: this.startRow,
@@ -89,6 +106,13 @@ function createMockAppsScriptRuntime(initialProperties = {}) {
         const target = this.sheet._rows[rowIdx];
         for (let c = 0; c < matrix[r].length; c++) {
           target[this.startCol - 1 + c] = matrix[r][c];
+          // Simular comportamiento real de Google Sheets: setValue sobrescribe una fórmula existente
+          const fKey = `${this.startRow + r}:${this.startCol + c}`;
+          if (typeof matrix[r][c] === 'string' && matrix[r][c].startsWith('=')) {
+            this.sheet._formulas.set(fKey, matrix[r][c]);
+          } else {
+            this.sheet._formulas.delete(fKey);
+          }
         }
       }
     }
@@ -102,6 +126,7 @@ function createMockAppsScriptRuntime(initialProperties = {}) {
     constructor(name, headers = []) {
       this.name = name;
       this._rows = headers.length ? [headers.slice()] : [];
+      this._formulas = new Map();
       this.frozenRows = 0;
     }
 
