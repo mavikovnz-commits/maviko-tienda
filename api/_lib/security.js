@@ -1,13 +1,21 @@
 'use strict';
 
 const crypto = require('crypto');
+const {
+  checkDistributedRateLimit,
+  markSessionRevoked,
+  isSessionRevokedInStore,
+  resetRateLimitStoreForTests
+} = require('./rateLimitStore');
 
 const SESSION_COOKIE_NAME = 'maviko_session';
 const DEFAULT_SESSION_TTL_SEC = 60 * 60 * 24 * 7; // 7 días
 const MAX_BODY_BYTES = 32 * 1024; // 32 KB
+const MIN_SECRET_LENGTH = 32; // Corrección 8: mínimo unificado de 32 caracteres en Vercel y Apps Script
 
-// Rate limiter en memoria por instancia serverless (complementado con CacheService en Apps Script)
-const rateBuckets = new Map();
+function isValidSecret(secret) {
+  return typeof secret === 'string' && secret.trim().length >= MIN_SECRET_LENGTH;
+}
 
 function getClientIp(req) {
   const xff = req.headers?.['x-forwarded-for'];
@@ -21,32 +29,12 @@ function getClientIp(req) {
   return req.socket?.remoteAddress || 'unknown';
 }
 
-function checkRateLimit(bucketKey, limit = 30, windowMs = 60_000) {
-  const now = Date.now();
-  const entry = rateBuckets.get(bucketKey);
-
-  if (!entry || now >= entry.resetAt) {
-    const next = { count: 1, resetAt: now + windowMs };
-    rateBuckets.set(bucketKey, next);
-    if (rateBuckets.size > 2000) {
-      for (const [k, v] of rateBuckets.entries()) {
-        if (now >= v.resetAt) rateBuckets.delete(k);
-      }
-    }
-    return { allowed: true, remaining: Math.max(0, limit - 1), retryAfterSec: 0 };
-  }
-
-  if (entry.count >= limit) {
-    const retryAfterSec = Math.max(1, Math.ceil((entry.resetAt - now) / 1000));
-    return { allowed: false, remaining: 0, retryAfterSec };
-  }
-
-  entry.count += 1;
-  return { allowed: true, remaining: Math.max(0, limit - entry.count), retryAfterSec: 0 };
+async function checkRateLimit(bucketKey, limit = 30, windowMs = 60_000, options = {}) {
+  return checkDistributedRateLimit(bucketKey, limit, windowMs, options);
 }
 
 function resetRateLimitsForTests() {
-  rateBuckets.clear();
+  resetRateLimitStoreForTests();
 }
 
 function timingSafeEqualStr(a, b) {
@@ -75,9 +63,20 @@ function canonicalStringify(value) {
   return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalStringify(value[k])}`).join(',')}}`;
 }
 
+function hashCanonicalPayload(value) {
+  return sha256Hex(canonicalStringify(value || {}));
+}
+
 function signBridgeEnvelope(action, payload, bridgeSecret, adminSecret = null) {
-  if (!bridgeSecret || String(bridgeSecret).length < 16) {
-    throw new Error('APPS_SCRIPT_BRIDGE_SECRET no configurado o demasiado corto.');
+  if (!isValidSecret(bridgeSecret)) {
+    const err = new Error(`APPS_SCRIPT_BRIDGE_SECRET debe tener al menos ${MIN_SECRET_LENGTH} caracteres.`);
+    err.code = 'CONFIG_MISSING';
+    throw err;
+  }
+  if (adminSecret !== null && adminSecret !== undefined && !isValidSecret(adminSecret)) {
+    const err = new Error(`ADMIN_API_SECRET debe tener al menos ${MIN_SECRET_LENGTH} caracteres.`);
+    err.code = 'CONFIG_MISSING';
+    throw err;
   }
   const ts = Date.now();
   const nonce = crypto.randomBytes(16).toString('hex');
@@ -93,6 +92,9 @@ function signBridgeEnvelope(action, payload, bridgeSecret, adminSecret = null) {
 }
 
 function verifyBridgeEnvelope(envelope, bridgeSecret, maxSkewMs = 5 * 60 * 1000) {
+  if (!isValidSecret(bridgeSecret)) {
+    return { valid: false, reason: 'invalid_secret_config' };
+  }
   if (!envelope || typeof envelope !== 'object' || !envelope.auth || !envelope.action) {
     return { valid: false, reason: 'missing_envelope' };
   }
@@ -133,12 +135,15 @@ function parseCookies(req) {
 }
 
 function createSessionToken(phoneNormalized, secret, ttlSec = DEFAULT_SESSION_TTL_SEC) {
-  if (!secret || String(secret).length < 16) {
-    throw new Error('SESSION_SECRET no configurado.');
+  if (!isValidSecret(secret)) {
+    const err = new Error(`SESSION_SECRET debe tener al menos ${MIN_SECRET_LENGTH} caracteres.`);
+    err.code = 'CONFIG_MISSING';
+    throw err;
   }
   const nowSec = Math.floor(Date.now() / 1000);
   const payloadObj = {
     v: 1,
+    jti: crypto.randomBytes(16).toString('hex'),
     sub: String(phoneNormalized),
     iat: nowSec,
     exp: nowSec + ttlSec
@@ -149,7 +154,7 @@ function createSessionToken(phoneNormalized, secret, ttlSec = DEFAULT_SESSION_TT
 }
 
 function verifySessionToken(token, secret) {
-  if (!token || typeof token !== 'string' || !secret) return null;
+  if (!token || typeof token !== 'string' || !isValidSecret(secret)) return null;
   const parts = token.split('.');
   if (parts.length !== 2) return null;
   const [payloadB64, sig] = parts;
@@ -173,6 +178,19 @@ function getAuthenticatedSession(req, secret = process.env.SESSION_SECRET) {
   const cookies = parseCookies(req);
   const token = cookies[SESSION_COOKIE_NAME];
   return verifySessionToken(token, secret);
+}
+
+async function revokeSessionFromRequest(req, secret = process.env.SESSION_SECRET, options = {}) {
+  const session = getAuthenticatedSession(req, secret);
+  if (!session || !session.jti) return null;
+  const remainingMs = Math.max(60_000, (session.exp - Math.floor(Date.now() / 1000)) * 1000);
+  await markSessionRevoked(session.jti, remainingMs, options);
+  return session;
+}
+
+async function isSessionRevoked(session, options = {}) {
+  if (!session || !session.jti) return false;
+  return isSessionRevokedInStore(session.jti, options);
 }
 
 function buildSessionCookieHeader(token, maxAgeSec = DEFAULT_SESSION_TTL_SEC, isSecure = true) {
@@ -208,7 +226,7 @@ function isRequestSecure(req) {
 
 function checkAllowedOrigin(req) {
   const origin = req.headers?.origin;
-  if (!origin) return true; // Navegaciones same-origin sin Origin o clientes servidor-a-servidor
+  if (!origin) return true;
   const host = req.headers?.host;
   try {
     const originUrl = new URL(origin);
@@ -224,7 +242,6 @@ function checkAllowedOrigin(req) {
 
   if (configured.includes(origin)) return true;
 
-  // Permitir previews oficiales de Vercel del mismo proyecto si existe VERCEL_URL
   if (process.env.VERCEL_URL && origin === `https://${process.env.VERCEL_URL}`) {
     return true;
   }
@@ -331,7 +348,7 @@ function maskPhone(phone) {
 function safeLogError(context, err, meta = {}) {
   const sanitizedMeta = {};
   for (const [k, v] of Object.entries(meta || {})) {
-    if (/tel|phone|whatsapp|dir|address|ref|secret|token|otp|cedula|pass|cookie/i.test(k)) {
+    if (/tel|phone|whatsapp|dir|address|ref|secret|token|otp|cedula|pass|cookie|sig/i.test(k)) {
       sanitizedMeta[k] = '[REDACTED]';
     } else {
       sanitizedMeta[k] = v;
@@ -349,7 +366,7 @@ function safeLogError(context, err, meta = {}) {
 }
 
 function verifyAdminAuthorization(req, adminSecret = process.env.ADMIN_API_SECRET) {
-  if (!adminSecret || String(adminSecret).length < 16) {
+  if (!isValidSecret(adminSecret)) {
     return false;
   }
   const authHeader = req.headers?.authorization || '';
@@ -364,6 +381,8 @@ module.exports = {
   SESSION_COOKIE_NAME,
   DEFAULT_SESSION_TTL_SEC,
   MAX_BODY_BYTES,
+  MIN_SECRET_LENGTH,
+  isValidSecret,
   getClientIp,
   checkRateLimit,
   resetRateLimitsForTests,
@@ -371,12 +390,15 @@ module.exports = {
   hmacSha256Hex,
   sha256Hex,
   canonicalStringify,
+  hashCanonicalPayload,
   signBridgeEnvelope,
   verifyBridgeEnvelope,
   parseCookies,
   createSessionToken,
   verifySessionToken,
   getAuthenticatedSession,
+  revokeSessionFromRequest,
+  isSessionRevoked,
   buildSessionCookieHeader,
   buildClearSessionCookieHeader,
   isRequestSecure,

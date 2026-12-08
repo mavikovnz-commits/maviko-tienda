@@ -1,4 +1,4 @@
-# MAVIKO — Esquema Real Verificado de Google Sheets (v2.1)
+# MAVIKO — Esquema Real Verificado de Google Sheets (v2.2)
 
 > [!IMPORTANT]
 > **Compatibilidad 100% con el Apps Script original de producción:** Todas las posiciones de columna abajo fueron verificadas directamente contra el `Code.gs` real de MAVIKO. **Ninguna columna existente se reordena ni elimina.** Las columnas adicionales recomendadas se añaden siempre al final (derecha) de cada hoja.
@@ -94,6 +94,9 @@
 ## 2. Hojas Auxiliares de Seguridad e Integridad (Creadas con 1 clic desde `MAVIKO Admin`)
 
 1. **`OTP_Sessions`**: `Telefono_Norm`, `OTP_Hash`, `OTP_Salt`, `Expires_At_ISO`, `Attempts`, `Max_Attempts`, `Used`, `Created_At_ISO`.
-2. **`Idempotency_Log`**: `Request_ID`, `Codigo_Pedido`, `Estado`, `Fecha_ISO`.
-3. **`Points_Ledger`**: `Tx_ID`, `Fecha_ISO`, `Telefono_Norm`, `Codigo_Pedido`, `Tipo`, `Puntos`, `Operador`, `Nota`. *(Incluye herramienta idempotente **MAVIKO Admin → 2. Migrar puntos históricos confirmados** para importar compras confirmadas y suscriptores previos sin perder puntos ni duplicar).*
-4. **`Audit_Log`**: `Fecha_ISO`, `Accion`, `Entidad_ID`, `Operador`, `Detalle`.
+2. **`Account_Bindings`** *(nueva en v2.2 — Corrección 1)*: `Telefono_Norm`, `Email`, `Verificado` (`SI` / `NO`), `Verificado_Por`, `Fecha_Verificacion_ISO`, `Motivo`. Fuente confiable que vincula cada teléfono con su correo verificado para envío de OTP.
+3. **`Revoked_Sessions`** *(nueva en v2.2 — Corrección 1)*: `JTI`, `Telefono_Norm`, `Expires_At_ISO`, `Revoked_At_ISO`. Respaldo persistente de sesiones revocadas al cerrar sesión (`logout`).
+4. **`Idempotency_Log`** *(ampliada en v2.2 — Correcciones 2 y 4, retrocompatible con filas v2.1)*: `Request_ID`, `Payload_Hash`, `Codigo_Pedido`, `Order_State`, `Process_Status` (`PROCESSING` | `COMPLETED` | `FAILED`), `Stages_JSON`, `Telefono_Norm`, `Fecha_ISO`.
+5. **`Inventory_Reservations`** *(nueva en v2.2 — Sección 4)*: `Codigo_Pedido`, `Producto_ID`, `Nombre`, `Talla`, `Cantidad`, `Estado` (`RESERVADO` | `CONFIRMADO` | `LIBERADO`), `Fecha_ISO`, `Fecha_Actualizacion_ISO`. Control atómico de reserva y restauración de stock en `Catalogo_Web`.
+6. **`Points_Ledger`**: `Tx_ID`, `Fecha_ISO`, `Telefono_Norm`, `Codigo_Pedido`, `Tipo`, `Puntos`, `Operador`, `Nota`. *(Incluye herramienta idempotente **MAVIKO Admin → 2. Migrar puntos históricos confirmados** para importar compras confirmadas y suscriptores previos sin perder puntos ni duplicar).*
+7. **`Audit_Log`**: `Fecha_ISO`, `Accion`, `Entidad_ID`, `Operador`, `Detalle` (registra transiciones `EstadoAnterior -> EstadoNuevo`, operador, motivo, rechazos de autenticación/replay sin exponer secretos ni códigos OTP).

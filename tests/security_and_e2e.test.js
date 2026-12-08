@@ -5,8 +5,15 @@ const assert = require('node:assert/strict');
 
 const {
   resetRateLimitsForTests,
-  signBridgeEnvelope
+  signBridgeEnvelope,
+  createSessionToken,
+  verifyAdminAuthorization,
+  MIN_SECRET_LENGTH
 } = require('../api/_lib/security');
+const {
+  createMemoryBackedStore,
+  setDistributedStoreForTests
+} = require('../api/_lib/rateLimitStore');
 const {
   normalizePhone,
   sanitizeForSheet,
@@ -76,6 +83,22 @@ const FICTITIOUS_CATALOG = [
     galeriaFotos: ['https://cdn.example.com/cerave.jpg'],
     videoURL: null,
     descripcion: 'Skincare de prueba',
+    fichaTecnica: []
+  },
+  {
+    id: 'LAST-UNIT-01',
+    nombre: 'Bolso Edición Única Test',
+    categoria: 'bolsos',
+    marca: 'Maviko',
+    precioUSD: 60,
+    precioAnteriorUSD: 0,
+    mapaTallas: { 'ÚNICA': 1 },
+    tieneTallas: true,
+    stockTotal: 1,
+    imagen: 'https://cdn.example.com/bolso.jpg',
+    galeriaFotos: ['https://cdn.example.com/bolso.jpg'],
+    videoURL: null,
+    descripcion: 'Última unidad de prueba',
     fichaTecnica: []
   }
 ];
@@ -182,8 +205,8 @@ test('Seguridad: doPost() en Apps Script rechaza firma faltante, firma inválida
   const r1 = JSON.parse(runtime.sandbox.doPost({ postData: { contents: JSON.stringify({ action: 'create_order', payload: {} }) } }).getContent());
   assert.equal(r1.status, 'unauthorized');
 
-  // Firma HMAC inválida
-  const badEnv = signBridgeEnvelope('get_account_summary', { telefono_normalizado: '4121112233' }, 'wrong-secret-0123456789abcdef');
+  // Firma HMAC inválida (secreto válido >=32 chars pero distinto al configurado)
+  const badEnv = signBridgeEnvelope('get_account_summary', { telefono_normalizado: '4121112233' }, 'wrong-secret-0123456789abcdef0123456789');
   const r2 = JSON.parse(runtime.sandbox.doPost({ postData: { contents: JSON.stringify(badEnv) } }).getContent());
   assert.equal(r2.status, 'unauthorized');
 
@@ -210,7 +233,8 @@ test('Seguridad: consultar cuenta sin autenticación es rechazado con 401 y nunc
   assert.equal(resNoAuth.statusCode, 401);
   assert.equal(resNoAuth.json().status, 'unauthorized');
 
-  // 2. Autenticar Cliente A vía OTP real
+  // 2. Autenticar Cliente A vía OTP real (requiere correo verificado vinculado)
+  runtime.seedVerifiedEmail('4121112233', 'clienteA@ejemplo.com');
   const resReqOtp = createMockRes();
   await handlers.account(
     createMockReq({
@@ -282,6 +306,7 @@ test('Seguridad: consultar cuenta sin autenticación es rechazado con 401 y nunc
 
 test('Seguridad: OTP bloquea tras 5 intentos fallidos y rechaza códigos expirados', async () => {
   const { handlers, runtime } = buildTestSuite();
+  runtime.seedVerifiedEmail('4141234567', 'test2@ejemplo.com');
 
   const resReq = createMockRes();
   await handlers.account(
@@ -808,6 +833,7 @@ test('Seguridad adicional: montos/cantidades negativas, payload sobredimensionad
   assert.equal(runtime.sheets.get('Cupones_VIP')._rows[1][7], 'Disponible');
 
   // Rate limiting en OTP (máx 3 por teléfono en 15 min)
+  runtime.seedVerifiedEmail('4128887766', 'rl@ejemplo.com');
   for (let i = 0; i < 3; i++) {
     const rOtp = createMockRes();
     await handlers.account(
@@ -966,3 +992,956 @@ test('Compatibilidad producción: Cupones con formato "$3"/"DISPONIBLE", coincid
 });
 
 
+
+// ======================================================================================
+// ======================== SEGUNDA AUDITORÍA TÉCNICA — PRUEBAS =========================
+// ======================================================================================
+
+// ======================== CORRECCIÓN 1: SEGURIDAD OTP Y SESIONES ======================
+
+test('Corrección 1 (OTP): atacante NO puede acceder a teléfono de víctima usando su propio correo ni un correo no verificado', async () => {
+  const { handlers, runtime } = buildTestSuite();
+
+  // Sembrar víctima con correo verificado real
+  runtime.seedVerifiedEmail('4127770001', 'victima.real@ejemplo.com');
+
+  // 1. Atacante intenta solicitar OTP para teléfono de víctima enviando correo del atacante -> 403
+  const rAttack = createMockRes();
+  await handlers.account(
+    createMockReq({
+      method: 'POST',
+      body: { action: 'request_otp', telefono: '0412-7770001', email: 'atacante@evil.example' }
+    }),
+    rAttack
+  );
+  assert.equal(rAttack.statusCode, 403);
+  assert.equal(rAttack.json().status, 'unauthorized');
+  assert.equal(runtime.sentEmails.length, 0, 'No debe enviarse ningún OTP al correo del atacante');
+
+  // 2. Cuenta sin correo verificado (incluso si existe un correo sin verificar en Suscriptores) -> 403
+  runtime.sheets.get('Suscriptores')._rows.push([
+    '2026-06-01', 'Usuario Sin Verificar', '0412-7770002', 'Calzado', 10, 'VIP Bienvenida', 'OK', 'noverificado@ejemplo.com', 'SI'
+  ]);
+  const rUnverif = createMockRes();
+  await handlers.account(
+    createMockReq({
+      method: 'POST',
+      body: { action: 'request_otp', telefono: '0412-7770002', email: 'noverificado@ejemplo.com' }
+    }),
+    rUnverif
+  );
+  assert.equal(rUnverif.statusCode, 403);
+  assert.equal(runtime.sentEmails.length, 0, 'Correo no verificado jamás debe recibir OTP');
+
+  // 3. Víctima legítima solicita OTP sin especificar correo o con su correo verificado -> se envía SOLO al correo verificado
+  const rLegit = createMockRes();
+  await handlers.account(
+    createMockReq({
+      method: 'POST',
+      ip: '198.51.100.11',
+      body: { action: 'request_otp', telefono: '0412-7770001' }
+    }),
+    rLegit
+  );
+  assert.equal(rLegit.statusCode, 200);
+  assert.equal(runtime.sentEmails.length, 1);
+  assert.equal(runtime.sentEmails[0].to, 'victima.real@ejemplo.com');
+
+  // Verificar que ninguna respuesta HTTP revela el código OTP generado
+  const otp1 = runtime.sentEmails[0].body.match(/\b(\d{6})\b/)[1];
+  assert.ok(!rLegit.rawBody.includes(otp1), 'La respuesta pública jamás debe revelar el código OTP');
+  assert.ok(!rLegit.rawBody.includes('victima.real@ejemplo.com'), 'No debe exponer el correo completo en respuesta pública');
+
+  // 4. Solicitar un nuevo OTP invalida inmediatamente el código anterior
+  const rSecond = createMockRes();
+  await handlers.account(
+    createMockReq({
+      method: 'POST',
+      ip: '198.51.100.12',
+      body: { action: 'request_otp', telefono: '0412-7770001', email: 'victima.real@ejemplo.com' }
+    }),
+    rSecond
+  );
+  assert.equal(rSecond.statusCode, 200);
+  assert.equal(runtime.sentEmails.length, 2);
+  const otp2 = runtime.sentEmails[1].body.match(/\b(\d{6})\b/)[1];
+
+  const rTryOld = createMockRes();
+  await handlers.account(
+    createMockReq({
+      method: 'POST',
+      body: { action: 'verify_otp', telefono: '0412-7770001', codigo: otp1 }
+    }),
+    rTryOld
+  );
+  assert.equal(rTryOld.statusCode, 401, 'El OTP anterior debe quedar invalidado al emitir uno nuevo');
+
+  // 5. OTP expirado NO genera sesión
+  const otpSheet = runtime.sheets.get('OTP_Sessions');
+  const lastOtpRowIdx = otpSheet._rows.length - 1;
+  otpSheet._rows[lastOtpRowIdx][3] = new Date(Date.now() - 60_000).toISOString(); // Vencido hace 1 min
+  const rExpired = createMockRes();
+  await handlers.account(
+    createMockReq({
+      method: 'POST',
+      body: { action: 'verify_otp', telefono: '0412-7770001', codigo: otp2 }
+    }),
+    rExpired
+  );
+  assert.equal(rExpired.statusCode, 401);
+  assert.equal(rExpired.headers['set-cookie'], undefined);
+});
+
+test('Corrección 1 (OTP): canal WhatsApp Cloud verifica el teléfono directo, Apps Script valida parámetros y logout revoca sesión', async () => {
+  const { runtime, callBackend } = buildTestSuite();
+  const whatsappCalls = [];
+
+  const waEnv = {
+    ...TEST_ENV,
+    OTP_CHANNEL: 'whatsapp_cloud',
+    WHATSAPP_CLOUD_TOKEN: 'test-wa-token-secret',
+    WHATSAPP_CLOUD_PHONE_NUMBER_ID: '1234567890',
+    WHATSAPP_OTP_TEMPLATE_NAME: 'maviko_otp_es'
+  };
+
+  const waAccountHandler = accountApi.createHandler({
+    callAppsScript: callBackend,
+    getEnv: () => waEnv,
+    fetchImpl: async (url, opts) => {
+      whatsappCalls.push({ url, body: JSON.parse(opts.body) });
+      return { ok: true, status: 200, json: async () => ({ messages: [{ id: 'wamid.1' }] }) };
+    }
+  });
+
+  // 1. Solicitar OTP vía WhatsApp Cloud (sin correo)
+  const rWaReq = createMockRes();
+  await waAccountHandler(
+    createMockReq({
+      method: 'POST',
+      body: { action: 'request_otp', telefono: '0412-8881122' }
+    }),
+    rWaReq
+  );
+  assert.equal(rWaReq.statusCode, 200);
+  assert.equal(whatsappCalls.length, 1);
+  assert.equal(whatsappCalls[0].body.to, '584128881122', 'Debe enviar directo al teléfono destinatario');
+  const waOtp = whatsappCalls[0].body.template.components[0].parameters[0].text;
+  assert.match(waOtp, /^\d{6}$/);
+  assert.ok(!rWaReq.rawBody.includes(waOtp));
+
+  // 2. Verificar OTP y obtener cookie de sesión
+  const rWaVer = createMockRes();
+  await waAccountHandler(
+    createMockReq({
+      method: 'POST',
+      body: { action: 'verify_otp', telefono: '0412-8881122', codigo: waOtp }
+    }),
+    rWaVer
+  );
+  assert.equal(rWaVer.statusCode, 200);
+  const cookieHeader = rWaVer.headers['set-cookie'].split(';')[0];
+
+  // 3. Sesión válida funciona
+  const rMe1 = createMockRes();
+  await waAccountHandler(createMockReq({ method: 'GET', headers: { cookie: cookieHeader } }), rMe1);
+  assert.equal(rMe1.statusCode, 200);
+
+  // 4. Logout revoca jti -> reutilizar cookie anterior DEBE fallar con 401
+  const rLogout = createMockRes();
+  await waAccountHandler(
+    createMockReq({ method: 'POST', headers: { cookie: cookieHeader }, body: { action: 'logout' } }),
+    rLogout
+  );
+  assert.equal(rLogout.statusCode, 200);
+  assert.ok(runtime.sheets.get('Revoked_Sessions').getLastRow() >= 2);
+
+  const rMeAfterLogout = createMockRes();
+  await waAccountHandler(createMockReq({ method: 'GET', headers: { cookie: cookieHeader } }), rMeAfterLogout);
+  assert.equal(rMeAfterLogout.statusCode, 401, 'Reutilizar una cookie tras logout debe ser rechazado');
+
+  // 5. Apps Script valida parámetros OTP independientemente de Vercel (duración >10min, intentos >5, canal inválido)
+  const badTtl = await callBackend('create_otp', {
+    telefono_normalizado: '4128881122',
+    otp_hash: 'a'.repeat(64),
+    otp_salt: 'b'.repeat(32),
+    expires_at_iso: new Date(Date.now() + 60 * 60_000).toISOString(), // 1 hora -> debe rechazarse
+    max_attempts: 5,
+    channel: 'whatsapp_cloud'
+  });
+  assert.equal(badTtl.status, 'validation_error');
+
+  const badAttempts = await callBackend('create_otp', {
+    telefono_normalizado: '4128881122',
+    otp_hash: 'a'.repeat(64),
+    otp_salt: 'b'.repeat(32),
+    expires_at_iso: new Date(Date.now() + 5 * 60_000).toISOString(),
+    max_attempts: 20, // >5 -> debe rechazarse
+    channel: 'whatsapp_cloud'
+  });
+  assert.equal(badAttempts.status, 'validation_error');
+
+  const badChannel = await callBackend('create_otp', {
+    telefono_normalizado: '4128881122',
+    otp_hash: 'a'.repeat(64),
+    otp_salt: 'b'.repeat(32),
+    expires_at_iso: new Date(Date.now() + 5 * 60_000).toISOString(),
+    max_attempts: 5,
+    channel: 'sms_invalido'
+  });
+  assert.equal(badChannel.status, 'validation_error');
+});
+
+// ======================== CORRECCIÓN 2: CUPONES E IDEMPOTENCIA ========================
+
+test('Corrección 2 (Cupones): separa idempotencia de validación comercial y rechaza request_id reutilizado con datos distintos', async () => {
+  const { handlers, callBackend } = buildTestSuite();
+  const adminAuth = { authorization: `Bearer ${TEST_ENV.ADMIN_API_SECRET}` };
+
+  // Crear cupón para Cliente A
+  await handlers.admin(
+    createMockReq({
+      method: 'POST',
+      headers: adminAuth,
+      body: {
+        action: 'manage_coupon',
+        operacion: 'create',
+        codigo: 'MVKC2A10',
+        telefono: '0412-6661111',
+        descuento_usd: 10,
+        min_compra_usd: 20,
+        vence: '2099-12-31'
+      }
+    }),
+    createMockRes()
+  );
+
+  // Crear pedido original con request_id = req_corr2_fixed
+  const baseOrder = {
+    action: 'create',
+    request_id: 'req_corr2_fixed_001',
+    cliente: 'Cliente A',
+    telefono: '0412-6661111',
+    metodo_pago: 'Pago Móvil',
+    agencia_envio: 'Retiro en Tienda',
+    cupon: 'MVKC2A10',
+    items: [{ id: 'CV-LOT-02', cantidad: 1, modalidad: 'Inmediata' }]
+  };
+  const r1 = createMockRes();
+  await handlers.orders(createMockReq({ method: 'POST', body: baseOrder }), r1);
+  assert.equal(r1.statusCode, 200);
+  const originalOrderCode = r1.json().data.codigo_pedido;
+
+  // 1. Llamar directamente a handleValidateCoupon con el request_id anterior y un cupón INVÁLIDO -> NUNCA debe devolver valid:true
+  const directCheck = await callBackend('validate_coupon', {
+    request_id: 'req_corr2_fixed_001',
+    codigo: 'CUPONFALSO99',
+    telefono_normalizado: '4126661111',
+    subtotal_usd: 50
+  });
+  assert.equal(directCheck.status, 'validation_error');
+  assert.equal(directCheck.data?.valid, false);
+
+  // 2. Intentar usar cupón de Cliente A con teléfono de Cliente B -> rechazado
+  const rWrongPhone = createMockRes();
+  await handlers.coupons(
+    createMockReq({
+      method: 'POST',
+      body: { codigo: 'MVKC2A10', telefono: '0414-9998888', subtotal_usd: 50 }
+    }),
+    rWrongPhone
+  );
+  assert.equal(rWrongPhone.statusCode, 400);
+
+  // 3. Reutilizar mismo request_id con OTRO cupón -> conflicto 409
+  const rDiffCoupon = createMockRes();
+  await handlers.orders(
+    createMockReq({
+      method: 'POST',
+      body: { ...baseOrder, cupon: 'OTROCUPON' }
+    }),
+    rDiffCoupon
+  );
+  assert.equal(rDiffCoupon.statusCode, 409);
+
+  // 4. Reutilizar mismo request_id con OTRO teléfono -> conflicto 409
+  const rDiffPhone = createMockRes();
+  await handlers.orders(
+    createMockReq({
+      method: 'POST',
+      body: { ...baseOrder, telefono: '0414-9998888' }
+    }),
+    rDiffPhone
+  );
+  assert.equal(rDiffPhone.statusCode, 409);
+
+  // 5. Repetir EXACTAMENTE la misma solicitud -> replay idempotente con el mismo código
+  const rExact = createMockRes();
+  await handlers.orders(createMockReq({ method: 'POST', body: baseOrder }), rExact);
+  assert.equal(rExact.statusCode, 200);
+  assert.equal(rExact.json().data.idempotentReplay, true);
+  assert.equal(rExact.json().data.codigo_pedido, originalOrderCode);
+
+  // 6. Reservar simultáneamente un mismo cupón disponible para dos pedidos distintos -> solo 1 gana
+  await handlers.admin(
+    createMockReq({
+      method: 'POST',
+      headers: adminAuth,
+      body: {
+        action: 'manage_coupon',
+        operacion: 'create',
+        codigo: 'MVKRACE05',
+        telefono: '0412-6662222',
+        descuento_usd: 5,
+        min_compra_usd: 20,
+        vence: '2099-12-31'
+      }
+    }),
+    createMockRes()
+  );
+
+  const race1 = createMockRes();
+  const race2 = createMockRes();
+  await Promise.all([
+    handlers.orders(
+      createMockReq({
+        method: 'POST',
+        ip: '198.51.100.31',
+        body: {
+          action: 'create',
+          request_id: 'req_coupon_race_1',
+          cliente: 'Race 1',
+          telefono: '0412-6662222',
+          metodo_pago: 'Pago Móvil',
+          agencia_envio: 'Retiro en Tienda',
+          cupon: 'MVKRACE05',
+          items: [{ id: 'CV-LOT-02', cantidad: 1, modalidad: 'Inmediata' }]
+        }
+      }),
+      race1
+    ),
+    handlers.orders(
+      createMockReq({
+        method: 'POST',
+        ip: '198.51.100.32',
+        body: {
+          action: 'create',
+          request_id: 'req_coupon_race_2',
+          cliente: 'Race 2',
+          telefono: '0412-6662222',
+          metodo_pago: 'Pago Móvil',
+          agencia_envio: 'Retiro en Tienda',
+          cupon: 'MVKRACE05',
+          items: [{ id: 'CV-LOT-02', cantidad: 1, modalidad: 'Inmediata' }]
+        }
+      }),
+      race2
+    )
+  ]);
+
+  const statuses = [race1.statusCode, race2.statusCode].sort((a, b) => a - b);
+  assert.deepEqual(statuses, [200, 400], 'Exactamente uno de los dos pedidos simultáneos debe reservar el cupón');
+});
+
+// ======================== CORRECCIÓN 3: BLOQUEOS ANIDADOS =============================
+
+test('Corrección 3 (LockService): update_status -> Pago confirmado/Cancelado/Reembolsado sin bloqueos anidados, busy lock y liberación en error', async () => {
+  const { handlers, runtime } = buildTestSuite();
+  const adminAuth = { authorization: `Bearer ${TEST_ENV.ADMIN_API_SECRET}` };
+
+  // Crear 2 pedidos
+  const rOrd1 = createMockRes();
+  await handlers.orders(
+    createMockReq({
+      method: 'POST',
+      body: {
+        action: 'create',
+        request_id: 'req_lock_order_1',
+        cliente: 'Lock Test 1',
+        telefono: '0412-3334455',
+        metodo_pago: 'Pago Móvil',
+        agencia_envio: 'Retiro en Tienda',
+        items: [{ id: 'CV-LOT-02', cantidad: 1, modalidad: 'Inmediata' }]
+      }
+    }),
+    rOrd1
+  );
+  const code1 = rOrd1.json().data.codigo_pedido;
+
+  const rOrd2 = createMockRes();
+  await handlers.orders(
+    createMockReq({
+      method: 'POST',
+      body: {
+        action: 'create',
+        request_id: 'req_lock_order_2',
+        cliente: 'Lock Test 2',
+        telefono: '0412-3334456',
+        metodo_pago: 'Pago Móvil',
+        agencia_envio: 'Retiro en Tienda',
+        items: [{ id: 'CV-LOT-02', cantidad: 1, modalidad: 'Inmediata' }]
+      }
+    }),
+    rOrd2
+  );
+  const code2 = rOrd2.json().data.codigo_pedido;
+
+  // 1. Confirmar pago desde update_status -> debe pasar con emulador NO reentrante (0 nestedAttempts)
+  const rConfViaUpdate = createMockRes();
+  await handlers.admin(
+    createMockReq({
+      method: 'POST',
+      headers: adminAuth,
+      body: { action: 'update_status', codigo_pedido: code1, estado: 'Pago confirmado', operador: 'admin' }
+    }),
+    rConfViaUpdate
+  );
+  assert.equal(rConfViaUpdate.statusCode, 200);
+  assert.equal(rConfViaUpdate.json().data.estado, 'Pago confirmado');
+  assert.equal(runtime.getLockStats().nestedAttempts, 0, 'Nunca debe ocurrir un intento de bloqueo anidado');
+  assert.equal(runtime.isLockHeld(), false);
+
+  // 2. Reembolsar desde update_status -> sin bloqueos anidados
+  const rRefViaUpdate = createMockRes();
+  await handlers.admin(
+    createMockReq({
+      method: 'POST',
+      headers: adminAuth,
+      body: { action: 'update_status', codigo_pedido: code1, estado: 'Reembolsado', motivo: 'Devolución' }
+    }),
+    rRefViaUpdate
+  );
+  assert.equal(rRefViaUpdate.statusCode, 200);
+  assert.equal(rRefViaUpdate.json().data.estado, 'Reembolsado');
+  assert.equal(runtime.getLockStats().nestedAttempts, 0);
+  assert.equal(runtime.isLockHeld(), false);
+
+  // 3. Cancelar desde update_status -> sin bloqueos anidados
+  const rCanViaUpdate = createMockRes();
+  await handlers.admin(
+    createMockReq({
+      method: 'POST',
+      headers: adminAuth,
+      body: { action: 'update_status', codigo_pedido: code2, estado: 'Cancelado', motivo: 'Cancelado por cliente' }
+    }),
+    rCanViaUpdate
+  );
+  assert.equal(rCanViaUpdate.statusCode, 200);
+  assert.equal(rCanViaUpdate.json().data.estado, 'Cancelado');
+  assert.equal(runtime.getLockStats().nestedAttempts, 0);
+  assert.equal(runtime.isLockHeld(), false);
+
+  // 4. Simular bloqueo ocupado -> respuesta controlada 429 rate_limited
+  runtime.setLockBusy(true);
+  const rBusy = createMockRes();
+  await handlers.admin(
+    createMockReq({
+      method: 'POST',
+      headers: adminAuth,
+      body: { action: 'confirm_payment', codigo_pedido: code1 }
+    }),
+    rBusy
+  );
+  runtime.setLockBusy(false);
+  assert.equal(rBusy.statusCode, 429);
+  assert.equal(rBusy.json().status, 'rate_limited');
+  assert.equal(runtime.isLockHeld(), false);
+
+  // 5. Simular error dentro de una operación con bloqueo -> el bloqueo DEBE quedar liberado en finally
+  runtime.injectSheetWriteFailure('Registro_Ventas', new Error('Fallo simulado de disco Sheets'));
+  const rErr = createMockRes();
+  await handlers.orders(
+    createMockReq({
+      method: 'POST',
+      body: {
+        action: 'create',
+        request_id: 'req_lock_error_release',
+        cliente: 'Error Lock',
+        telefono: '0412-3334457',
+        metodo_pago: 'Pago Móvil',
+        agencia_envio: 'Retiro en Tienda',
+        items: [{ id: 'CV-LOT-02', cantidad: 1, modalidad: 'Inmediata' }]
+      }
+    }),
+    rErr
+  );
+  runtime.clearSheetWriteFailures();
+  assert.equal(rErr.statusCode, 502);
+  assert.equal(runtime.isLockHeld(), false, 'El bloqueo SIEMPRE debe liberarse en finally tras un error');
+});
+
+// ======================== CORRECCIÓN 4: ESCRITURAS PARCIALES Y RECUPERACIÓN ===========
+
+test('Corrección 4 (Recuperación): fallos intermedios en Registro_Ventas, Encargos_Web e Idempotency_Log se compensan y recuperan sin duplicados', async () => {
+  const { handlers, runtime } = buildTestSuite();
+  const adminAuth = { authorization: `Bearer ${TEST_ENV.ADMIN_API_SECRET}` };
+
+  // Crear cupón para pedido mixto
+  await handlers.admin(
+    createMockReq({
+      method: 'POST',
+      headers: adminAuth,
+      body: {
+        action: 'manage_coupon',
+        operacion: 'create',
+        codigo: 'MVKPART10',
+        telefono: '0412-4445566',
+        descuento_usd: 10,
+        min_compra_usd: 50,
+        vence: '2099-12-31'
+      }
+    }),
+    createMockRes()
+  );
+
+  // --- ESCENARIO A: Pedido mixto con fallo simulado al escribir en Encargos_Web (Registro_Ventas ya se escribió) ---
+  const mixedBody = {
+    action: 'create',
+    request_id: 'req_mixed_recovery_01',
+    cliente: 'Cliente Mixto',
+    telefono: '0412-4445566',
+    metodo_pago: 'Pago Móvil',
+    agencia_envio: 'Retiro en Tienda',
+    cupon: 'MVKPART10',
+    plan_encargo: '2 Partes (50% Abono / 50% Entrega)',
+    items: [
+      { id: 'NK-AF1-01', tallaSeleccionada: '40', cantidad: 1, modalidad: 'Inmediata' },
+      { id: 'NK-AF1-01', tallaSeleccionada: '41', cantidad: 1, modalidad: 'Encargo' }
+    ]
+  };
+
+  runtime.injectSheetWriteFailure('Encargos_Web', new Error('Fallo temporal escribiendo Encargos_Web'));
+  const rFailMixed = createMockRes();
+  await handlers.orders(createMockReq({ method: 'POST', body: mixedBody }), rFailMixed);
+  runtime.clearSheetWriteFailures();
+
+  assert.equal(rFailMixed.statusCode, 502, 'Nunca debe devolver éxito si falla Encargos_Web');
+  assert.equal(runtime.sheets.get('Cupones_VIP')._rows[1][7], 'Disponible', 'Cupón debe compensarse y NO quedar reservado indefinidamente');
+  assert.equal(runtime.sheets.get('Catalogo_Web')._rows[1][5], '40:2, 41:0', 'Stock debe restaurarse tras compensación');
+  assert.equal(runtime.sheets.get('Registro_Ventas').getLastRow(), 2);
+  const partialOrderCode = runtime.sheets.get('Registro_Ventas')._rows[1][0];
+
+  // Reintentar la operación interrumpida -> conserva el MISMO código, NO duplica Registro_Ventas y completa Encargos_Web
+  const rRecoverMixed = createMockRes();
+  await handlers.orders(createMockReq({ method: 'POST', body: mixedBody }), rRecoverMixed);
+  assert.equal(rRecoverMixed.statusCode, 200);
+  assert.equal(rRecoverMixed.json().data.codigo_pedido, partialOrderCode, 'Debe conservar el mismo identificador de pedido');
+  assert.equal(runtime.sheets.get('Registro_Ventas').getLastRow(), 2, 'NO debe duplicar la fila en Registro_Ventas');
+  assert.equal(runtime.sheets.get('Encargos_Web').getLastRow(), 2, 'Debe completar exactamente 1 fila en Encargos_Web');
+  assert.equal(runtime.sheets.get('Encargos_Web')._rows[1][12], partialOrderCode);
+  assert.equal(runtime.sheets.get('Cupones_VIP')._rows[1][7], 'Reservado');
+  assert.equal(runtime.sheets.get('Catalogo_Web')._rows[1][5], '40:1, 41:0', 'Stock debe descontarse exactamente 1 vez');
+
+  // --- ESCENARIO B: Fallo al finalizar Idempotency_Log (2da escritura = COMPLETED) y posterior recuperación ---
+  const encargoOnlyBody = {
+    action: 'create',
+    request_id: 'req_idem_fail_02',
+    cliente: 'Cliente Encargo',
+    telefono: '0412-4445577',
+    metodo_pago: 'Zelle',
+    agencia_envio: 'Retiro en Tienda',
+    plan_encargo: 'Pago Único (100%)',
+    items: [{ id: 'NK-AF1-01', tallaSeleccionada: '41', cantidad: 1, modalidad: 'Encargo' }]
+  };
+
+  let idemAttempt = 0;
+  runtime.injectSheetWriteFailure('Idempotency_Log', () => {
+    idemAttempt += 1;
+    // Permitir la 1ra escritura (PROCESSING), fallar en la 2da (COMPLETED)
+    if (idemAttempt === 2) {
+      throw new Error('Timeout actualizando Idempotency_Log a COMPLETED');
+    }
+  });
+  const rIdemFail = createMockRes();
+  await handlers.orders(createMockReq({ method: 'POST', body: encargoOnlyBody }), rIdemFail);
+  runtime.clearSheetWriteFailures();
+
+  assert.equal(rIdemFail.statusCode, 502);
+  assert.equal(runtime.sheets.get('Encargos_Web').getLastRow(), 3);
+  const encCode = runtime.sheets.get('Encargos_Web')._rows[2][12];
+
+  // Reintento recupera sin duplicar Encargos_Web y conserva encCode
+  const rIdemRecover = createMockRes();
+  await handlers.orders(createMockReq({ method: 'POST', body: encargoOnlyBody }), rIdemRecover);
+  assert.equal(rIdemRecover.statusCode, 200);
+  assert.equal(rIdemRecover.json().data.codigo_pedido, encCode);
+  assert.equal(runtime.sheets.get('Encargos_Web').getLastRow(), 3, 'NO debe duplicar fila en Encargos_Web al recuperar');
+});
+
+// ======================== CORRECCIÓN 5: MATRIZ DE TRANSICIONES ========================
+
+test('Corrección 5 (Estados): aplica matriz estricta de transiciones, excepción auditada y auditoría completa', async () => {
+  const { handlers, runtime } = buildTestSuite();
+  const adminAuth = { authorization: `Bearer ${TEST_ENV.ADMIN_API_SECRET}` };
+
+  const rCreate = createMockRes();
+  await handlers.orders(
+    createMockReq({
+      method: 'POST',
+      body: {
+        action: 'create',
+        request_id: 'req_state_matrix_01',
+        cliente: 'Cliente Estados',
+        telefono: '0412-2223344',
+        metodo_pago: 'Pago Móvil',
+        agencia_envio: 'Retiro en Tienda',
+        items: [{ id: 'CV-LOT-02', cantidad: 1, modalidad: 'Inmediata' }]
+      }
+    }),
+    rCreate
+  );
+  const code = rCreate.json().data.codigo_pedido;
+
+  const update = async (extra) => {
+    const res = createMockRes();
+    await handlers.admin(
+      createMockReq({ method: 'POST', headers: adminAuth, body: { codigo_pedido: code, operador: 'ops@maviko', ...extra } }),
+      res
+    );
+    return res;
+  };
+
+  // 1. Pendiente de pago -> Entregado DEBE rechazarse
+  assert.equal((await update({ action: 'update_status', estado: 'Entregado' })).statusCode, 400);
+  // 2. Pendiente de pago -> Reembolsado DEBE rechazarse (nunca fue pagado)
+  assert.equal((await update({ action: 'refund_order', motivo: 'Sin pago' })).statusCode, 400);
+
+  // 3. Flujo válido: Pendiente -> Pago en revisión -> Pago confirmado -> En preparación -> Enviado
+  assert.equal((await update({ action: 'update_status', estado: 'Pago en revisión' })).statusCode, 200);
+  const rConf1 = await update({ action: 'confirm_payment' });
+  assert.equal(rConf1.statusCode, 200);
+  assert.equal(rConf1.json().data.puntosAcreditados, 22);
+
+  // Confirmación repetida sobre Pago confirmado -> idempotente (0 puntos extra)
+  const rConfDup = await update({ action: 'confirm_payment' });
+  assert.equal(rConfDup.statusCode, 200);
+  assert.equal(rConfDup.json().data.puntosAcreditados, 0);
+
+  assert.equal((await update({ action: 'update_status', estado: 'En preparación' })).statusCode, 200);
+  assert.equal((await update({ action: 'update_status', estado: 'Enviado', guia: 'ZOOM-123' })).statusCode, 200);
+
+  // 4. Enviado -> Pago confirmado DEBE rechazarse
+  assert.equal((await update({ action: 'confirm_payment' })).statusCode, 400);
+  // 5. Enviado -> Cancelado DEBE rechazarse (corresponde Reembolsado)
+  assert.equal((await update({ action: 'cancel_order', motivo: 'Intento cancelar enviado' })).statusCode, 400);
+  // 6. Enviado -> En preparación SIN exceptional_override DEBE rechazarse
+  assert.equal((await update({ action: 'update_status', estado: 'En preparación' })).statusCode, 400);
+  // 7. Enviado -> En preparación CON exceptional_override + motivo -> permitido y auditado
+  const rExc = await update({
+    action: 'update_status',
+    estado: 'En preparación',
+    exceptional_override: true,
+    motivo: 'Paquete devuelto por agencia antes de salir'
+  });
+  assert.equal(rExc.statusCode, 200);
+  assert.equal(rExc.json().data.exceptional, true);
+
+  // Avanzar a Enviado -> Entregado
+  assert.equal((await update({ action: 'update_status', estado: 'Enviado' })).statusCode, 200);
+  assert.equal((await update({ action: 'update_status', estado: 'Entregado' })).statusCode, 200);
+
+  // 8. Entregado -> Pago confirmado DEBE rechazarse
+  assert.equal((await update({ action: 'confirm_payment' })).statusCode, 400);
+  // 9. Entregado -> Reembolsado permitido
+  assert.equal((await update({ action: 'refund_order', motivo: 'Garantía aprobada' })).statusCode, 200);
+  // 10. Reembolsado -> Pago confirmado DEBE rechazarse
+  assert.equal((await update({ action: 'confirm_payment' })).statusCode, 400);
+
+  // Verificar Audit_Log contiene registro de transiciones con estado anterior -> nuevo, operador y motivo
+  const logs = runtime.getAuditLogs();
+  assert.ok(logs.some((l) => l.accion === 'ADMIN_EXCEPTIONAL_STATUS_OVERRIDE' && l.detalle.includes('Enviado -> En preparación')));
+  assert.ok(logs.some((l) => l.accion === 'ADMIN_REEMBOLSADO' && l.detalle.includes('Entregado -> Reembolsado') && l.operador === 'ops@maviko'));
+});
+
+// ======================== CORRECCIÓN 6: RATE LIMITING DISTRIBUIDO =====================
+
+test('Corrección 6 (Rate Limit): compartido entre 2 instancias independientes, por teléfono multi-IP, reinicio de ventana y fail-closed en caída', async () => {
+  const { runtime, callBackend } = buildTestSuite();
+  runtime.seedVerifiedEmail('4125006000', 'dist@ejemplo.com');
+
+  // Store compartido simulado (como Upstash Redis compartido entre múltiples lambdas)
+  const sharedStore = createMemoryBackedStore();
+  setDistributedStoreForTests(sharedStore);
+
+  try {
+    // Instancia A e Instancia B independientes de Vercel
+    const instanceA = accountApi.createHandler({ callAppsScript: callBackend, getEnv: () => TEST_ENV });
+    const instanceB = accountApi.createHandler({ callAppsScript: callBackend, getEnv: () => TEST_ENV });
+
+    // Límite por teléfono es 3 en 15 min: enviamos 2 por Instancia A (IP 1, IP 2) y 1 por Instancia B (IP 3)
+    for (let i = 0; i < 3; i++) {
+      const targetHandler = i % 2 === 0 ? instanceA : instanceB;
+      const r = createMockRes();
+      await targetHandler(
+        createMockReq({
+          method: 'POST',
+          ip: `198.51.100.${10 + i}`,
+          body: { action: 'request_otp', telefono: '0412-5006000' }
+        }),
+        r
+      );
+      assert.equal(r.statusCode, 200);
+    }
+
+    // 4ta solicitud desde Instancia B con IP 4 nueva -> bloqueada 429 con Retry-After porque el store es compartido
+    const rBlocked = createMockRes();
+    await instanceB(
+      createMockReq({
+        method: 'POST',
+        ip: '198.51.100.99',
+        body: { action: 'request_otp', telefono: '0412-5006000' }
+      }),
+      rBlocked
+    );
+    assert.equal(rBlocked.statusCode, 429);
+    assert.ok(Number(rBlocked.headers['retry-after']) >= 1);
+
+    // Simular reinicio de ventana (reset del store compartido) -> vuelve a permitir
+    sharedStore.reset();
+    const rAfterReset = createMockRes();
+    await instanceA(
+      createMockReq({
+        method: 'POST',
+        ip: '198.51.100.100',
+        body: { action: 'request_otp', telefono: '0412-5006000' }
+      }),
+      rAfterReset
+    );
+    assert.equal(rAfterReset.statusCode, 200);
+
+    // Simular caída del store distribuido -> OTP y Admin deben aplicar fail-closed (503)
+    setDistributedStoreForTests({
+      async increment() {
+        throw new Error('Redis connection refused');
+      }
+    });
+
+    const rOtpFailClosed = createMockRes();
+    await instanceA(
+      createMockReq({
+        method: 'POST',
+        body: { action: 'request_otp', telefono: '0412-5006000' }
+      }),
+      rOtpFailClosed
+    );
+    assert.equal(rOtpFailClosed.statusCode, 503, 'OTP debe ser fail-closed (503) cuando cae el store distribuido');
+
+    const adminHandler = adminApi.createHandler({ callAppsScript: callBackend, getEnv: () => TEST_ENV });
+    const rAdminFailClosed = createMockRes();
+    await adminHandler(
+      createMockReq({
+        method: 'POST',
+        headers: { authorization: `Bearer ${TEST_ENV.ADMIN_API_SECRET}` },
+        body: { action: 'confirm_payment', codigo_pedido: 'MVK-VEN-2026-12345678' }
+      }),
+      rAdminFailClosed
+    );
+    assert.equal(rAdminFailClosed.statusCode, 503, 'Admin debe ser fail-closed (503) cuando cae el store distribuido');
+  } finally {
+    resetRateLimitsForTests();
+  }
+});
+
+// ======================== CORRECCIÓN 7: NONCE HMAC ATÓMICO ============================
+
+test('Corrección 7 (HMAC Nonce): bloquea timestamp vencido, payload alterado, replay simultáneo y audita sin fugas de firmas/secretos', async () => {
+  const { runtime } = buildTestSuite();
+
+  // 1. Solicitud válida -> pasa
+  const envOk = signBridgeEnvelope('get_account_summary', { telefono_normalizado: '4121112233' }, TEST_ENV.APPS_SCRIPT_BRIDGE_SECRET);
+  const resOk = JSON.parse(runtime.sandbox.doPost({ postData: { contents: JSON.stringify(envOk) } }).getContent());
+  assert.equal(resOk.status, 'success');
+
+  // 2. Payload modificado tras firmar -> invalid_signature
+  const envTampered = signBridgeEnvelope('get_account_summary', { telefono_normalizado: '4121112233' }, TEST_ENV.APPS_SCRIPT_BRIDGE_SECRET);
+  envTampered.payload.telefono_normalizado = '4129999999';
+  const resTampered = JSON.parse(runtime.sandbox.doPost({ postData: { contents: JSON.stringify(envTampered) } }).getContent());
+  assert.equal(resTampered.status, 'unauthorized');
+  assert.match(resTampered.message, /invalid_signature/);
+
+  // 3. Timestamp expirado (> 5 min) -> timestamp_expired
+  const envOld = signBridgeEnvelope('get_account_summary', { telefono_normalizado: '4121112233' }, TEST_ENV.APPS_SCRIPT_BRIDGE_SECRET);
+  envOld.auth.ts = Date.now() - 10 * 60_000;
+  const resOld = JSON.parse(runtime.sandbox.doPost({ postData: { contents: JSON.stringify(envOld) } }).getContent());
+  assert.equal(resOld.status, 'unauthorized');
+  assert.match(resOld.message, /timestamp_expired/);
+
+  // 4. Dos solicitudes simultáneas con el MISMO nonce -> solo 1 pasa, la otra bloqueada por replay_detected
+  const envRace = signBridgeEnvelope('get_account_summary', { telefono_normalizado: '4121112233' }, TEST_ENV.APPS_SCRIPT_BRIDGE_SECRET);
+  const [raceA, raceB] = await Promise.all([
+    runtime.mockFetch('https://mock', { method: 'POST', body: JSON.stringify(envRace) }).then((r) => r.json()),
+    runtime.mockFetch('https://mock', { method: 'POST', body: JSON.stringify(envRace) }).then((r) => r.json())
+  ]);
+  const statuses = [raceA.status, raceB.status].sort();
+  assert.deepEqual(statuses, ['success', 'unauthorized']);
+
+  // 5. Verificar Audit_Log registró los rechazos SIN exponer firmas ni secretos
+  const auditJson = JSON.stringify(runtime.getAuditLogs());
+  assert.ok(auditJson.includes('BRIDGE_REPLAY_BLOCKED'));
+  assert.ok(auditJson.includes('BRIDGE_AUTH_REJECTED'));
+  assert.ok(!auditJson.includes(TEST_ENV.APPS_SCRIPT_BRIDGE_SECRET), 'Audit_Log jamás debe contener el secreto');
+  assert.ok(!auditJson.includes(envTampered.auth.sig), 'Audit_Log jamás debe contener firmas HMAC');
+});
+
+// ======================== CORRECCIÓN 8: LONGITUD MÍNIMA 32 CARACTERES =================
+
+test('Corrección 8 (Secretos 32 chars): rechaza secretos de 31 chars en Vercel y Apps Script, acepta >= 32 chars', async () => {
+  assert.equal(MIN_SECRET_LENGTH, 32);
+  const secret31 = 'a'.repeat(31);
+  const secret32 = 'b'.repeat(32);
+
+  // 1. Vercel: 31 chars rechazados
+  assert.throws(() => signBridgeEnvelope('get_account_summary', {}, secret31), /32 caracteres/);
+  assert.throws(() => createSessionToken('4121234567', secret31), /32 caracteres/);
+  assert.equal(verifyAdminAuthorization({ headers: { authorization: `Bearer ${secret31}` } }, secret31), false);
+
+  // 2. Vercel: 32 chars aceptados
+  const env32 = signBridgeEnvelope('get_account_summary', { telefono_normalizado: '4121234567' }, secret32);
+  assert.ok(env32.auth.sig);
+  assert.ok(createSessionToken('4121234567', secret32));
+  assert.equal(verifyAdminAuthorization({ headers: { authorization: `Bearer ${secret32}` } }, secret32), true);
+
+  // 3. Apps Script: BRIDGE_SECRET de 31 chars rechazado; 32 chars aceptado
+  const shortRuntime = createMockAppsScriptRuntime({ BRIDGE_SECRET: secret31, ADMIN_SECRET: secret31 });
+  const rShort = JSON.parse(shortRuntime.sandbox.doPost({ postData: { contents: JSON.stringify(env32) } }).getContent());
+  assert.equal(rShort.status, 'server_error');
+  assert.match(rShort.message, /32/);
+
+  const exact32Runtime = createMockAppsScriptRuntime({ BRIDGE_SECRET: secret32, ADMIN_SECRET: secret32 });
+  const rExact = JSON.parse(exact32Runtime.sandbox.doPost({ postData: { contents: JSON.stringify(env32) } }).getContent());
+  assert.equal(rExact.status, 'success');
+
+  // 4. Apps Script: ADMIN_SECRET faltante/corto rechazado en acción administrativa
+  const badAdminRuntime = createMockAppsScriptRuntime({ BRIDGE_SECRET: secret32, ADMIN_SECRET: secret31 });
+  const envAdmin = signBridgeEnvelope('admin_confirm_payment', { codigo_pedido: 'MVK-VEN-2026-12345678' }, secret32, secret32);
+  const rBadAdmin = JSON.parse(badAdminRuntime.sandbox.doPost({ postData: { contents: JSON.stringify(envAdmin) } }).getContent());
+  assert.equal(rBadAdmin.status, 'server_error');
+  assert.match(rBadAdmin.message, /32/);
+});
+
+// ======================== SECCIÓN 4 & 8.B/C: INVENTARIO ATÓMICO Y CONCURRENCIA ========
+
+test('Sección 4 (Inventario atómico): dos compras simultáneas por la última unidad solo permiten 1 ganadora y cancelar restaura stock', async () => {
+  const { handlers, runtime } = buildTestSuite();
+  const adminAuth = { authorization: `Bearer ${TEST_ENV.ADMIN_API_SECRET}` };
+
+  // 1. Validar rechazo de cantidad decimal (1.5), producto inexistente y cantidad superior al stock
+  const rDec = createMockRes();
+  await handlers.orders(
+    createMockReq({
+      method: 'POST',
+      body: {
+        action: 'create',
+        request_id: 'req_inv_decimal_01',
+        cliente: 'Test',
+        telefono: '0412-9001111',
+        metodo_pago: 'Pago Móvil',
+        agencia_envio: 'Retiro en Tienda',
+        items: [{ id: 'LAST-UNIT-01', tallaSeleccionada: 'Única', cantidad: 1.5, modalidad: 'Inmediata' }]
+      }
+    }),
+    rDec
+  );
+  assert.equal(rDec.statusCode, 400);
+
+  const rMissingProd = createMockRes();
+  await handlers.orders(
+    createMockReq({
+      method: 'POST',
+      body: {
+        action: 'create',
+        request_id: 'req_inv_missing_01',
+        cliente: 'Test',
+        telefono: '0412-9001111',
+        metodo_pago: 'Pago Móvil',
+        agencia_envio: 'Retiro en Tienda',
+        items: [{ id: 'PRODUCTO-NO-EXISTE', cantidad: 1, modalidad: 'Inmediata' }]
+      }
+    }),
+    rMissingProd
+  );
+  assert.equal(rMissingProd.statusCode, 400);
+
+  // 2. Dos compras SIMULTÁNEAS por LAST-UNIT-01 (stock vivo = Única:1) -> solo 1 tiene éxito
+  const buy1 = createMockRes();
+  const buy2 = createMockRes();
+  await Promise.all([
+    handlers.orders(
+      createMockReq({
+        method: 'POST',
+        ip: '198.51.100.201',
+        body: {
+          action: 'create',
+          request_id: 'req_last_unit_buyer_1',
+          cliente: 'Compradora 1',
+          telefono: '0412-9001111',
+          metodo_pago: 'Pago Móvil',
+          agencia_envio: 'Retiro en Tienda',
+          items: [{ id: 'LAST-UNIT-01', tallaSeleccionada: 'Única', cantidad: 1, modalidad: 'Inmediata' }]
+        }
+      }),
+      buy1
+    ),
+    handlers.orders(
+      createMockReq({
+        method: 'POST',
+        ip: '198.51.100.202',
+        body: {
+          action: 'create',
+          request_id: 'req_last_unit_buyer_2',
+          cliente: 'Compradora 2',
+          telefono: '0412-9002222',
+          metodo_pago: 'Pago Móvil',
+          agencia_envio: 'Retiro en Tienda',
+          items: [{ id: 'LAST-UNIT-01', tallaSeleccionada: 'Única', cantidad: 1, modalidad: 'Inmediata' }]
+        }
+      }),
+      buy2
+    )
+  ]);
+
+  const resultCodes = [buy1.statusCode, buy2.statusCode].sort((a, b) => a - b);
+  assert.deepEqual(resultCodes, [200, 400], 'Solo una compra debe ganar la última unidad disponible');
+
+  // Verificar que Catalogo_Web quedó en Única:0 (nunca negativo)
+  const catRows = runtime.sheets.get('Catalogo_Web')._rows;
+  const lastUnitRow = catRows.find((r) => r[0] === 'LAST-UNIT-01');
+  assert.equal(lastUnitRow[5], 'Única:0');
+
+  // 3. Cancelar el pedido ganador -> stock vuelve exactamente a Única:1
+  const winnerRes = buy1.statusCode === 200 ? buy1 : buy2;
+  const winnerCode = winnerRes.json().data.codigo_pedido;
+
+  const rCancel = createMockRes();
+  await handlers.admin(
+    createMockReq({
+      method: 'POST',
+      headers: adminAuth,
+      body: { action: 'cancel_order', codigo_pedido: winnerCode, motivo: 'Cliente canceló' }
+    }),
+    rCancel
+  );
+  assert.equal(rCancel.statusCode, 200);
+  assert.equal(rCancel.json().data.stockRestaurado, 1);
+  assert.equal(lastUnitRow[5], 'Única:1', 'Al cancelar el pedido debe restaurarse el stock reservado');
+
+  // 4. Confirmar que el stock ahora vuelve a permitir una compra legítima
+  const buy3 = createMockRes();
+  await handlers.orders(
+    createMockReq({
+      method: 'POST',
+      ip: '198.51.100.203',
+      body: {
+        action: 'create',
+        request_id: 'req_last_unit_buyer_3',
+        cliente: 'Compradora 3',
+        telefono: '0412-9003333',
+        metodo_pago: 'Pago Móvil',
+        agencia_envio: 'Retiro en Tienda',
+        items: [{ id: 'LAST-UNIT-01', tallaSeleccionada: 'Única', cantidad: 1, modalidad: 'Inmediata' }]
+      }
+    }),
+    buy3
+  );
+  assert.equal(buy3.statusCode, 200);
+  assert.equal(lastUnitRow[5], 'Única:0');
+});

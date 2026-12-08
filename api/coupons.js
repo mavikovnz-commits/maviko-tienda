@@ -7,7 +7,8 @@ const {
   readJsonBody,
   sendJson,
   safeLogError,
-  getAuthenticatedSession
+  getAuthenticatedSession,
+  isSessionRevoked
 } = require('./_lib/security');
 const {
   normalizePhone,
@@ -17,7 +18,8 @@ const { callAppsScript } = require('./_lib/appsScriptClient');
 
 function createHandler(deps = {}) {
   const callBackend = deps.callAppsScript || callAppsScript;
-  const getSession = deps.getAuthenticatedSession || getAuthenticatedSession;
+  const getEnv = deps.getEnv || (() => process.env);
+  const getSession = deps.getAuthenticatedSession || ((req) => getAuthenticatedSession(req, getEnv().SESSION_SECRET));
 
   return async function handler(req, res) {
     if (req.method !== 'POST') {
@@ -28,8 +30,9 @@ function createHandler(deps = {}) {
       return sendJson(res, 403, 'unauthorized', 'Origen no autorizado.');
     }
 
+    const env = getEnv();
     const ip = getClientIp(req);
-    const rl = checkRateLimit(`coupons:${ip}`, 15, 60_000);
+    const rl = await checkRateLimit(`coupons:${ip}`, 15, 60_000, { env });
     if (!rl.allowed) {
       return sendJson(res, 429, 'rate_limited', 'Demasiados intentos de validación de cupón.', null, {
         'Retry-After': String(rl.retryAfterSec)
@@ -49,6 +52,10 @@ function createHandler(deps = {}) {
     }
 
     const session = getSession(req);
+    if (session && (await isSessionRevoked(session, { env }))) {
+      return sendJson(res, 401, 'unauthorized', 'Tu sesión fue cerrada. Inicia sesión nuevamente.');
+    }
+
     const telInput = normalizePhone(body?.telefono);
     const telefonoNorm = session?.sub || telInput;
 
@@ -71,6 +78,7 @@ function createHandler(deps = {}) {
     }
 
     try {
+      // Validación puramente comercial (nunca reenvía request_id para evitar atajos de idempotencia)
       const backendRes = await callBackend('validate_coupon', {
         codigo,
         telefono_normalizado: telefonoNorm,

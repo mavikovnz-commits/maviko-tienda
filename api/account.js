@@ -2,6 +2,7 @@
 
 const crypto = require('crypto');
 const {
+  isValidSecret,
   getClientIp,
   checkRateLimit,
   checkAllowedOrigin,
@@ -10,6 +11,8 @@ const {
   sha256Hex,
   createSessionToken,
   getAuthenticatedSession,
+  revokeSessionFromRequest,
+  isSessionRevoked,
   buildSessionCookieHeader,
   buildClearSessionCookieHeader,
   isRequestSecure,
@@ -25,6 +28,7 @@ const { callAppsScript } = require('./_lib/appsScriptClient');
 
 const OTP_TTL_MS = 10 * 60 * 1000; // 10 minutos
 const OTP_MAX_ATTEMPTS = 5;
+const ALLOWED_OTP_CHANNELS = new Set(['email', 'whatsapp_cloud', 'assisted']);
 
 async function sendOtpViaWhatsAppCloud(phoneNormalized, otpCode, env, fetchImpl = fetch) {
   const token = env.WHATSAPP_CLOUD_TOKEN;
@@ -83,9 +87,9 @@ function createHandler(deps = {}) {
     const env = getEnv();
     const ip = getClientIp(req);
 
-    // ---- GET /api/account: requiere sesión HttpOnly verificada en servidor ----
+    // ---- GET /api/account: requiere sesión HttpOnly verificada y no revocada ----
     if (req.method === 'GET') {
-      const rl = checkRateLimit(`account-me:${ip}`, 30, 60_000);
+      const rl = await checkRateLimit(`account-me:${ip}`, 30, 60_000, { env });
       if (!rl.allowed) {
         return sendJson(res, 429, 'rate_limited', 'Demasiadas consultas.', null, {
           'Retry-After': String(rl.retryAfterSec)
@@ -102,6 +106,18 @@ function createHandler(deps = {}) {
         );
       }
 
+      if (await isSessionRevoked(session, { env, fetchImpl })) {
+        const clearCookie = buildClearSessionCookieHeader(isRequestSecure(req));
+        return sendJson(
+          res,
+          401,
+          'unauthorized',
+          'Tu sesión fue cerrada. Solicita un nuevo código para ingresar.',
+          null,
+          { 'Set-Cookie': clearCookie }
+        );
+      }
+
       // Nunca permitir consultar el teléfono de otro cliente vía query string
       const urlObj = new URL(req.url || '/api/account', 'http://localhost');
       const queryTel = urlObj.searchParams.get('telefono');
@@ -111,8 +127,21 @@ function createHandler(deps = {}) {
 
       try {
         const backendRes = await callBackend('get_account_summary', {
-          telefono_normalizado: session.sub
+          telefono_normalizado: session.sub,
+          session_jti: session.jti || ''
         });
+
+        if (backendRes.status === 'unauthorized') {
+          const clearCookie = buildClearSessionCookieHeader(isRequestSecure(req));
+          return sendJson(
+            res,
+            401,
+            'unauthorized',
+            backendRes.message || 'Tu sesión ya no es válida. Inicia sesión nuevamente.',
+            null,
+            { 'Set-Cookie': clearCookie }
+          );
+        }
 
         if (backendRes.status !== 'success') {
           return sendJson(res, 502, 'server_error', backendRes.message || 'No se pudo consultar tu cuenta.');
@@ -144,8 +173,21 @@ function createHandler(deps = {}) {
 
     const action = String(body?.action || '').trim().toLowerCase();
 
-    // ---- POST action=logout ----
+    // ---- POST action=logout: revoca jti en store distribuido y Apps Script ----
     if (action === 'logout') {
+      const revoked = await revokeSessionFromRequest(req, env.SESSION_SECRET, { env, fetchImpl });
+      if (revoked?.jti) {
+        try {
+          await callBackend('revoke_session', {
+            jti: revoked.jti,
+            telefono_normalizado: revoked.sub,
+            expires_at_iso: new Date(revoked.exp * 1000).toISOString(),
+            revoked_at_iso: formatCaracasTimestamp()
+          });
+        } catch (err) {
+          safeLogError('api/account:logout_revoke', err);
+        }
+      }
       const clearCookie = buildClearSessionCookieHeader(isRequestSecure(req));
       return sendJson(res, 200, 'success', 'Sesión cerrada correctamente.', null, {
         'Set-Cookie': clearCookie
@@ -154,7 +196,21 @@ function createHandler(deps = {}) {
 
     // ---- POST action=request_otp ----
     if (action === 'request_otp') {
-      const rlIp = checkRateLimit(`otp-req-ip:${ip}`, 6, 15 * 60_000);
+      const rlIp = await checkRateLimit(`otp-req-ip:${ip}`, 6, 15 * 60_000, {
+        env,
+        fetchImpl,
+        failClosed: true
+      });
+      if (rlIp.storeUnavailable) {
+        return sendJson(
+          res,
+          503,
+          'server_error',
+          'El servicio de verificación está temporalmente restringido. Intenta en unos segundos.',
+          null,
+          { 'Retry-After': String(rlIp.retryAfterSec) }
+        );
+      }
       if (!rlIp.allowed) {
         return sendJson(res, 429, 'rate_limited', 'Demasiadas solicitudes de código. Espera unos minutos.', null, {
           'Retry-After': String(rlIp.retryAfterSec)
@@ -166,26 +222,37 @@ function createHandler(deps = {}) {
         return sendJson(res, 400, 'validation_error', 'Ingresa un número de WhatsApp válido (Ej: 04121234567).');
       }
 
-      const rlPhone = checkRateLimit(`otp-req-phone:${telefonoNorm}`, 3, 15 * 60_000);
+      const rlPhone = await checkRateLimit(`otp-req-phone:${telefonoNorm}`, 3, 15 * 60_000, {
+        env,
+        fetchImpl,
+        failClosed: true
+      });
+      if (rlPhone.storeUnavailable) {
+        return sendJson(
+          res,
+          503,
+          'server_error',
+          'El servicio de verificación está temporalmente restringido. Intenta en unos segundos.',
+          null,
+          { 'Retry-After': String(rlPhone.retryAfterSec) }
+        );
+      }
       if (!rlPhone.allowed) {
         return sendJson(res, 429, 'rate_limited', 'Ya enviamos códigos recientes a este número. Espera antes de solicitar otro.', null, {
           'Retry-After': String(rlPhone.retryAfterSec)
         });
       }
 
-      const emailInput = body?.email ? String(body.email).trim().toLowerCase() : '';
-      if (emailInput && !isValidEmail(emailInput)) {
+      // El correo enviado por el cliente NUNCA se usa como destino libre de autenticación.
+      // Solo se valida su formato si se envía como referencia (email_hint) para cotejar contra el correo verificado registrado.
+      const emailHint = body?.email ? String(body.email).trim().toLowerCase() : '';
+      if (emailHint && !isValidEmail(emailHint)) {
         return sendJson(res, 400, 'validation_error', 'El correo electrónico ingresado no es válido.');
       }
 
       const channel = (env.OTP_CHANNEL || 'email').trim().toLowerCase();
-      if (channel === 'email' && !emailInput) {
-        return sendJson(
-          res,
-          400,
-          'validation_error',
-          'Ingresa tu correo electrónico asociado para enviarte el código de verificación de 6 dígitos.'
-        );
+      if (!ALLOWED_OTP_CHANNELS.has(channel)) {
+        return sendJson(res, 500, 'server_error', 'Canal OTP no permitido en la configuración del servidor.');
       }
 
       const otpCode = String(crypto.randomInt(100000, 1000000));
@@ -194,25 +261,29 @@ function createHandler(deps = {}) {
       const expiresAtIso = new Date(Date.now() + OTP_TTL_MS).toISOString();
 
       try {
-        if (channel === 'whatsapp_cloud') {
-          await sendOtpViaWhatsAppCloud(telefonoNorm, otpCode, env, fetchImpl);
-        }
-
+        // Primero registrar OTP y validar vinculación verificada en Apps Script
         const backendRes = await callBackend('create_otp', {
           telefono_normalizado: telefonoNorm,
-          email: emailInput,
+          email_hint: emailHint,
           otp_hash: otpHash,
           otp_salt: otpSalt,
           expires_at_iso: expiresAtIso,
           max_attempts: OTP_MAX_ATTEMPTS,
           channel,
-          // Solo pasar el código a Apps Script cuando Apps Script realiza el envío por MailApp
+          // Solo pasar el código a Apps Script cuando Apps Script realiza el envío a un correo VERIFICADO o canal asistido
           otp_delivery_code: channel === 'email' || channel === 'assisted' ? otpCode : '',
           created_at_iso: formatCaracasTimestamp()
         });
 
         if (backendRes.status !== 'success') {
-          const httpCode = backendRes.status === 'validation_error' ? 400 : 502;
+          const httpCode =
+            backendRes.status === 'unauthorized'
+              ? 403
+              : backendRes.status === 'validation_error'
+                ? 400
+                : backendRes.status === 'rate_limited'
+                  ? 429
+                  : 502;
           return sendJson(
             res,
             httpCode,
@@ -221,9 +292,14 @@ function createHandler(deps = {}) {
           );
         }
 
+        if (channel === 'whatsapp_cloud') {
+          await sendOtpViaWhatsAppCloud(telefonoNorm, otpCode, env, fetchImpl);
+        }
+
         return sendJson(res, 200, 'success', 'Código de verificación enviado. Expira en 10 minutos.', {
           channel,
-          expiresInSeconds: Math.floor(OTP_TTL_MS / 1000)
+          expiresInSeconds: Math.floor(OTP_TTL_MS / 1000),
+          maskedDestination: backendRes.data?.maskedDestination || null
         });
       } catch (err) {
         safeLogError('api/account:request_otp', err);
@@ -237,7 +313,21 @@ function createHandler(deps = {}) {
 
     // ---- POST action=verify_otp ----
     if (action === 'verify_otp') {
-      const rlIp = checkRateLimit(`otp-ver-ip:${ip}`, 12, 15 * 60_000);
+      const rlIp = await checkRateLimit(`otp-ver-ip:${ip}`, 12, 15 * 60_000, {
+        env,
+        fetchImpl,
+        failClosed: true
+      });
+      if (rlIp.storeUnavailable) {
+        return sendJson(
+          res,
+          503,
+          'server_error',
+          'El servicio de verificación está temporalmente restringido. Intenta en unos segundos.',
+          null,
+          { 'Retry-After': String(rlIp.retryAfterSec) }
+        );
+      }
       if (!rlIp.allowed) {
         return sendJson(res, 429, 'rate_limited', 'Demasiados intentos fallidos. Espera 15 minutos.', null, {
           'Retry-After': String(rlIp.retryAfterSec)
@@ -250,8 +340,29 @@ function createHandler(deps = {}) {
         return sendJson(res, 400, 'validation_error', 'Ingresa tu WhatsApp y el código numérico de 6 dígitos.');
       }
 
-      if (!env.SESSION_SECRET || env.SESSION_SECRET.length < 16) {
-        return sendJson(res, 500, 'server_error', 'Configuración de sesiones pendiente en el servidor.');
+      const rlPhone = await checkRateLimit(`otp-ver-phone:${telefonoNorm}`, 10, 15 * 60_000, {
+        env,
+        fetchImpl,
+        failClosed: true
+      });
+      if (rlPhone.storeUnavailable) {
+        return sendJson(
+          res,
+          503,
+          'server_error',
+          'El servicio de verificación está temporalmente restringido. Intenta en unos segundos.',
+          null,
+          { 'Retry-After': String(rlPhone.retryAfterSec) }
+        );
+      }
+      if (!rlPhone.allowed) {
+        return sendJson(res, 429, 'rate_limited', 'Demasiados intentos para este número. Espera 15 minutos.', null, {
+          'Retry-After': String(rlPhone.retryAfterSec)
+        });
+      }
+
+      if (!isValidSecret(env.SESSION_SECRET)) {
+        return sendJson(res, 500, 'server_error', 'Configuración de sesiones pendiente o insegura en el servidor.');
       }
 
       try {

@@ -28,15 +28,15 @@ function createHandler(deps = {}) {
       return sendJson(res, 403, 'unauthorized', 'Origen no autorizado.');
     }
 
+    const env = getEnv();
     const ip = getClientIp(req);
-    const rl = checkRateLimit(`payment-methods:${ip}`, 40, 60_000);
+    const rl = await checkRateLimit(`payment-methods:${ip}`, 40, 60_000, { env });
     if (!rl.allowed) {
       return sendJson(res, 429, 'rate_limited', 'Demasiadas consultas. Intenta en unos segundos.', null, {
         'Retry-After': String(rl.retryAfterSec)
       });
     }
 
-    const env = getEnv();
     const urlObj = new URL(req.url || '/api/payment-methods', 'http://localhost');
     const context = urlObj.searchParams.get('context') === 'checkout' ? 'checkout' : 'info';
 

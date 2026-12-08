@@ -1,6 +1,6 @@
 'use strict';
 
-const { signBridgeEnvelope } = require('./security');
+const { signBridgeEnvelope, isValidSecret, MIN_SECRET_LENGTH } = require('./security');
 
 async function callAppsScript(action, payload = {}, options = {}) {
   const webhookUrl = options.webhookUrl || process.env.APPS_SCRIPT_WEBHOOK_URL;
@@ -14,8 +14,13 @@ async function callAppsScript(action, payload = {}, options = {}) {
     err.code = 'CONFIG_MISSING';
     throw err;
   }
-  if (!bridgeSecret) {
-    const err = new Error('APPS_SCRIPT_BRIDGE_SECRET no está configurada en las variables de entorno.');
+  if (!isValidSecret(bridgeSecret)) {
+    const err = new Error(`APPS_SCRIPT_BRIDGE_SECRET debe estar configurada con al menos ${MIN_SECRET_LENGTH} caracteres.`);
+    err.code = 'CONFIG_MISSING';
+    throw err;
+  }
+  if (adminSecret !== null && !isValidSecret(adminSecret)) {
+    const err = new Error(`ADMIN_API_SECRET debe estar configurada con al menos ${MIN_SECRET_LENGTH} caracteres.`);
     err.code = 'CONFIG_MISSING';
     throw err;
   }

@@ -7,7 +7,9 @@ const {
   readJsonBody,
   sendJson,
   safeLogError,
-  getAuthenticatedSession
+  hashCanonicalPayload,
+  getAuthenticatedSession,
+  isSessionRevoked
 } = require('./_lib/security');
 const {
   validateOrderRequest,
@@ -24,11 +26,32 @@ const {
 } = require('./_lib/catalog');
 const { callAppsScript } = require('./_lib/appsScriptClient');
 
+function buildOrderPayloadHash(orderInput) {
+  return hashCanonicalPayload({
+    cliente: orderInput.cliente,
+    telefono_normalizado: orderInput.telefono_normalizado,
+    metodo_pago: orderInput.metodo_pago,
+    referencia: orderInput.referencia || '',
+    agencia_envio: orderInput.agencia_envio,
+    direccion: orderInput.direccion,
+    fecha_encargo: orderInput.fecha_encargo || '',
+    plan_encargo: orderInput.plan_encargo || '',
+    cupon: orderInput.cupon || '',
+    items: (orderInput.items || []).map((i) => ({
+      id: i.id,
+      talla: i.talla || '',
+      cantidad: i.cantidad,
+      modalidad: i.modalidad
+    }))
+  });
+}
+
 function createHandler(deps = {}) {
   const getCatalog = deps.fetchCatalog || fetchCatalog;
   const getBcv = deps.fetchAuthoritativeBCVRate || fetchAuthoritativeBCVRate;
   const callBackend = deps.callAppsScript || callAppsScript;
-  const getSession = deps.getAuthenticatedSession || getAuthenticatedSession;
+  const getEnv = deps.getEnv || (() => process.env);
+  const getSession = deps.getAuthenticatedSession || ((req) => getAuthenticatedSession(req, getEnv().SESSION_SECRET));
 
   return async function handler(req, res) {
     if (req.method !== 'POST') {
@@ -39,8 +62,9 @@ function createHandler(deps = {}) {
       return sendJson(res, 403, 'unauthorized', 'Origen no autorizado.');
     }
 
+    const env = getEnv();
     const ip = getClientIp(req);
-    const rl = checkRateLimit(`orders:${ip}`, 12, 60_000);
+    const rl = await checkRateLimit(`orders:${ip}`, 12, 60_000, { env });
     if (!rl.allowed) {
       return sendJson(res, 429, 'rate_limited', 'Demasiadas solicitudes de pedido. Espera un momento.', null, {
         'Retry-After': String(rl.retryAfterSec)
@@ -64,8 +88,13 @@ function createHandler(deps = {}) {
         return sendJson(res, 400, 'validation_error', check.errors.join(' '));
       }
       const session = getSession(req);
-      if (session && session.sub !== check.value.telefono_normalizado) {
-        return sendJson(res, 403, 'unauthorized', 'No puedes reportar pagos de otro número telefónico.');
+      if (session) {
+        if (await isSessionRevoked(session, { env })) {
+          return sendJson(res, 401, 'unauthorized', 'Tu sesión fue cerrada. Inicia sesión nuevamente.');
+        }
+        if (session.sub !== check.value.telefono_normalizado) {
+          return sendJson(res, 403, 'unauthorized', 'No puedes reportar pagos de otro número telefónico.');
+        }
       }
 
       try {
@@ -104,7 +133,7 @@ function createHandler(deps = {}) {
     const orderInput = validation.value;
 
     // Rate limit adicional por número telefónico normalizado
-    const rlPhone = checkRateLimit(`orders-phone:${orderInput.telefono_normalizado}`, 6, 5 * 60_000);
+    const rlPhone = await checkRateLimit(`orders-phone:${orderInput.telefono_normalizado}`, 6, 5 * 60_000, { env });
     if (!rlPhone.allowed) {
       return sendJson(
         res,
@@ -116,10 +145,43 @@ function createHandler(deps = {}) {
       );
     }
 
+    const payloadHash = buildOrderPayloadHash(orderInput);
+
     try {
-      // 1. Obtener catálogo oficial y tasa BCV oficial en servidor
+      // 1. Verificar idempotencia estricta (separada de la validación comercial de cupones)
+      let recoveryOrderCode = '';
+      const idemRes = await callBackend('check_idempotency', {
+        request_id: orderInput.request_id,
+        payload_hash: payloadHash,
+        telefono_normalizado: orderInput.telefono_normalizado,
+        cupon: orderInput.cupon || ''
+      });
+
+      if (idemRes.status === 'conflict') {
+        return sendJson(
+          res,
+          409,
+          'validation_error',
+          idemRes.message || 'Este identificador de solicitud ya fue utilizado con datos diferentes.'
+        );
+      }
+
+      if (idemRes.status === 'success' && idemRes.data?.idempotentReplay) {
+        return sendJson(res, 200, 'success', 'Tu solicitud ya había sido registrada anteriormente.', {
+          codigo_pedido: idemRes.data.codigo_pedido,
+          estado: idemRes.data.estado,
+          idempotentReplay: true,
+          whatsappNumber: env.WHATSAPP_BUSINESS_NUMBER || '584127701750'
+        });
+      }
+
+      if (idemRes.status === 'success' && idemRes.data?.recoverable && idemRes.data?.codigo_pedido) {
+        recoveryOrderCode = String(idemRes.data.codigo_pedido);
+      }
+
+      // 2. Obtener catálogo oficial fresco (sin caché vieja) y tasa BCV oficial en servidor
       const [catalogRes, bcvRes] = await Promise.all([
-        getCatalog(),
+        getCatalog({ forceRefresh: true }),
         getBcv().catch(() => ({ rate: 0 }))
       ]);
 
@@ -132,22 +194,14 @@ function createHandler(deps = {}) {
         );
       }
 
-      // 2. Validar cupón en servidor ANTES de calcular el total final (respetando idempotencia por request_id)
+      // 3. Validar cupón comercialmente en servidor (nunca usa Idempotency_Log como atajo)
       let couponValidated = null;
       if (orderInput.cupon) {
         const couponCheck = await callBackend('validate_coupon', {
-          request_id: orderInput.request_id,
           codigo: orderInput.cupon,
-          telefono_normalizado: orderInput.telefono_normalizado
+          telefono_normalizado: orderInput.telefono_normalizado,
+          codigo_pedido_recuperacion: recoveryOrderCode
         });
-        if (couponCheck.status === 'success' && couponCheck.data?.idempotentReplay) {
-          return sendJson(res, 200, 'success', 'Tu solicitud ya había sido registrada anteriormente.', {
-            codigo_pedido: couponCheck.data.codigo_pedido,
-            estado: couponCheck.data.estado,
-            idempotentReplay: true,
-            whatsappNumber: process.env.WHATSAPP_BUSINESS_NUMBER || '584127701750'
-          });
-        }
         if (couponCheck.status !== 'success' || !couponCheck.data?.valid) {
           return sendJson(
             res,
@@ -163,7 +217,7 @@ function createHandler(deps = {}) {
         };
       }
 
-      // 3. Recalcular precios, stock, descuentos, envío y Bs en servidor
+      // 4. Recalcular precios, stock, descuentos, envío y Bs en servidor
       const pricing = priceAndValidateOrder({
         items: orderInput.items,
         catalogProducts: catalogRes.products,
@@ -177,8 +231,8 @@ function createHandler(deps = {}) {
         return sendJson(res, 400, 'validation_error', pricing.errors.join(' '));
       }
 
-      // 4. Generar código único y estado inicial seguro (NUNCA "Pago confirmado")
-      const codigoPedido = generateOrderCode();
+      // 5. Reutilizar código en recuperación o generar código único nuevo (NUNCA "Pago confirmado")
+      const codigoPedido = recoveryOrderCode || generateOrderCode();
       const estadoInicial = orderInput.referencia ? 'Pago reportado' : 'Pendiente de pago';
       const nowIso = formatCaracasTimestamp();
       const nowDisplay = formatCaracasDisplayDate();
@@ -188,10 +242,17 @@ function createHandler(deps = {}) {
 
       const productosInmTexto = pricing.itemsInmediatos.map(formatItemLabel).join(' | ');
       const productosEncTexto = pricing.itemsEncargo.map(formatItemLabel).join(' | ');
+      const itemsInmediataReserva = pricing.itemsInmediatos.map((i) => ({
+        id: i.id,
+        nombre: sanitizeForSheet(i.nombre, 120),
+        talla: i.talla || '',
+        cantidad: i.cantidad
+      }));
 
-      // 5. Persistir en Google Sheets vía Apps Script con firma HMAC + LockService + Idempotencia
+      // 6. Persistir en Google Sheets vía Apps Script con HMAC + LockService + Reserva Atómica de Stock/Cupón + Recuperación
       const backendRes = await callBackend('create_order', {
         request_id: orderInput.request_id,
+        payload_hash: payloadHash,
         codigo_pedido: codigoPedido,
         estado_inicial: estadoInicial,
         fecha_iso: nowIso,
@@ -219,17 +280,25 @@ function createHandler(deps = {}) {
         total_bs: pricing.totals.totalBS,
         tiene_inmediata: pricing.itemsInmediatos.length > 0,
         tiene_encargo: pricing.itemsEncargo.length > 0,
+        items_inmediata: itemsInmediataReserva,
         productos_inmediata: sanitizeForSheet(productosInmTexto, 1000),
         productos_encargo: sanitizeForSheet(productosEncTexto, 1000),
         vendedor: 'WEB_VERIFICADA'
       });
 
       if (backendRes.status !== 'success' || !backendRes.data?.confirmed) {
-        const httpCode = backendRes.status === 'validation_error' ? 400 : 502;
+        const httpCode =
+          backendRes.status === 'conflict'
+            ? 409
+            : backendRes.status === 'validation_error'
+              ? 400
+              : backendRes.status === 'rate_limited'
+                ? 429
+                : 502;
         return sendJson(
           res,
           httpCode,
-          backendRes.status || 'server_error',
+          backendRes.status === 'conflict' ? 'validation_error' : backendRes.status || 'server_error',
           backendRes.message || 'No se pudo confirmar el registro del pedido. Intenta nuevamente.'
         );
       }
@@ -248,7 +317,7 @@ function createHandler(deps = {}) {
           fecha: nowDisplay,
           totals: pricing.totals,
           items: pricing.pricedItems,
-          whatsappNumber: process.env.WHATSAPP_BUSINESS_NUMBER || '584127701750'
+          whatsappNumber: env.WHATSAPP_BUSINESS_NUMBER || '584127701750'
         }
       );
     } catch (err) {

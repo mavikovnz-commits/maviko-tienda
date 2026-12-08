@@ -2836,7 +2836,8 @@ async function solicitarCodigoOTP() {
 
     const msgBox = document.getElementById('mensajeEstadoOTP');
     if (msgBox) {
-      msgBox.textContent = payload.message || 'Código enviado. Ingresa los 6 dígitos para acceder.';
+      const dest = payload?.data?.maskedDestination ? ` Destino: ${payload.data.maskedDestination}.` : '';
+      msgBox.textContent = `${payload.message || 'Código enviado. Ingresa los 6 dígitos para acceder.'}${dest}`;
     }
     document.getElementById('cuentaPasoSolicitarOTP')?.classList.add('hidden');
     document.getElementById('cuentaPasoVerificarOTP')?.classList.remove('hidden');

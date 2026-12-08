@@ -6,17 +6,47 @@ const vm = require('vm');
 const crypto = require('crypto');
 
 /**
- * Emulador fiel en memoria de Google Apps Script (SpreadsheetApp, LockService,
- * CacheService, PropertiesService, Utilities, ContentService, MailApp)
- * para ejecutar y probar apps-script/Code.gs con datos 100% ficticios
- * sin tocar jamás el Google Sheet real de producción.
+ * Emulador fiel y realista en memoria de Google Apps Script (SpreadsheetApp,
+ * LockService NO reentrante, CacheService, PropertiesService, Utilities,
+ * ContentService, MailApp) para ejecutar y probar apps-script/Code.gs con
+ * datos 100% ficticios sin tocar jamás el Google Sheet real de producción.
+ *
+ * Incluye (Sección 5 — Segunda Auditoría):
+ *   - Bloqueo real no reentrante (detecta y falla bloqueos anidados).
+ *   - Simulación de bloqueo ocupado (setLockBusy).
+ *   - Verificación de liberación de bloqueo incluso ante errores (isLockHeld / getLockStats).
+ *   - Inyección selectiva de fallos de escritura por hoja (injectSheetWriteFailure).
+ *   - Hoja Catalogo_Web sembrada para pruebas de reserva y restauración atómica de stock.
  */
 function createMockAppsScriptRuntime(initialProperties = {}) {
   const sheets = new Map();
   const cacheStore = new Map();
   const sentEmails = [];
   const props = new Map(Object.entries(initialProperties));
+  const writeFailureHooks = new Map();
+  const sheetWriteCounts = new Map();
   let fullColumnAReadCount = 0;
+
+  // Estado real de LockService (NO reentrante)
+  let lockHeld = false;
+  let lockBusySimulated = false;
+  let lockAcquireCount = 0;
+  let lockReleaseCount = 0;
+  let nestedLockAttempts = 0;
+
+  function triggerWriteFailureIfConfigured(sheetName, opInfo) {
+    const count = (sheetWriteCounts.get(sheetName) || 0) + 1;
+    sheetWriteCounts.set(sheetName, count);
+    const hook = writeFailureHooks.get(sheetName);
+    if (!hook) return;
+    if (typeof hook === 'function') {
+      hook({ sheetName, writeCount: count, ...opInfo });
+    } else if (hook instanceof Error) {
+      throw hook;
+    } else {
+      throw new Error(String(hook));
+    }
+  }
 
   class MockRange {
     constructor(sheet, startRow, startCol, numRows, numCols) {
@@ -46,6 +76,11 @@ function createMockAppsScriptRuntime(initialProperties = {}) {
     }
 
     setValues(matrix) {
+      triggerWriteFailureIfConfigured(this.sheet.name, {
+        startRow: this.startRow,
+        startCol: this.startCol,
+        matrix
+      });
       for (let r = 0; r < matrix.length; r++) {
         const rowIdx = this.startRow - 1 + r;
         while (this.sheet._rows.length <= rowIdx) {
@@ -113,6 +148,59 @@ function createMockAppsScriptRuntime(initialProperties = {}) {
   };
 
   function seedStandardSheets() {
+    // Catalogo_Web para pruebas de reserva y liberación atómica de inventario en vivo
+    const catSheet = new MockSheet('Catalogo_Web', [
+      'ID',
+      'Nombre',
+      'Categoria',
+      'PrecioUSD',
+      'Precio_Anterior',
+      'Stock_Tallas',
+      'Foto_1',
+      'Activo'
+    ]);
+    catSheet._rows.push([
+      'NK-AF1-01',
+      'Nike Air Force 1 Test',
+      'calzado',
+      85,
+      95,
+      '40:2, 41:0',
+      'https://cdn.example.com/af1.jpg',
+      'SI'
+    ]);
+    catSheet._rows.push([
+      'CV-LOT-02',
+      'CeraVe Loción Hidratante Test',
+      'skincare',
+      22.5,
+      0,
+      '5',
+      'https://cdn.example.com/cerave.jpg',
+      'SI'
+    ]);
+    catSheet._rows.push([
+      'LAST-UNIT-01',
+      'Bolso Edición Única Test',
+      'bolsos',
+      60,
+      0,
+      'Única:1',
+      'https://cdn.example.com/bolso.jpg',
+      'SI'
+    ]);
+    catSheet._rows.push([
+      'INACT-01',
+      'Producto Inactivo Test',
+      'calzado',
+      50,
+      0,
+      '40:5',
+      'https://cdn.example.com/inact.jpg',
+      'NO'
+    ]);
+    sheets.set('Catalogo_Web', catSheet);
+
     // Posiciones EXACTAS verificadas del Code.gs real de producción
     sheets.set(
       'Registro_Ventas',
@@ -217,8 +305,25 @@ function createMockAppsScriptRuntime(initialProperties = {}) {
     },
     LockService: {
       getScriptLock: () => ({
-        tryLock: () => true,
-        releaseLock: () => {}
+        tryLock: () => {
+          if (lockBusySimulated) {
+            return false;
+          }
+          if (lockHeld) {
+            nestedLockAttempts += 1;
+            return false;
+          }
+          lockHeld = true;
+          lockAcquireCount += 1;
+          return true;
+        },
+        releaseLock: () => {
+          if (lockHeld) {
+            lockHeld = false;
+            lockReleaseCount += 1;
+          }
+        },
+        hasLock: () => lockHeld
       })
     },
     CacheService: {
@@ -306,11 +411,71 @@ function createMockAppsScriptRuntime(initialProperties = {}) {
     };
   }
 
+  function seedVerifiedEmail(phoneNormalized, email, verified = true) {
+    let sh = sheets.get('Account_Bindings');
+    if (!sh) {
+      sh = new MockSheet('Account_Bindings', [
+        'Telefono_Norm',
+        'Email',
+        'Verificado',
+        'Verificado_Por',
+        'Fecha_Verificacion_ISO',
+        'Motivo'
+      ]);
+      sheets.set('Account_Bindings', sh);
+    }
+    sh._rows.push([
+      String(phoneNormalized),
+      String(email).toLowerCase(),
+      verified ? 'SI' : 'NO',
+      'TEST_SEED',
+      new Date().toISOString(),
+      'Vinculación de prueba'
+    ]);
+  }
+
+  function injectSheetWriteFailure(sheetName, hookOrError) {
+    sheetWriteCounts.set(sheetName, 0);
+    writeFailureHooks.set(sheetName, hookOrError);
+  }
+
+  function clearSheetWriteFailures() {
+    writeFailureHooks.clear();
+    sheetWriteCounts.clear();
+  }
+
+  function getAuditLogs() {
+    const sh = sheets.get('Audit_Log');
+    if (!sh || sh._rows.length < 2) return [];
+    return sh._rows.slice(1).map((r) => ({
+      fechaIso: r[0],
+      accion: r[1],
+      entidadId: r[2],
+      operador: r[3],
+      detalle: r[4]
+    }));
+  }
+
   return {
     sandbox,
     sheets,
     sentEmails,
+    props,
     mockFetch,
+    seedVerifiedEmail,
+    setLockBusy: (busy) => {
+      lockBusySimulated = Boolean(busy);
+    },
+    isLockHeld: () => lockHeld,
+    getLockStats: () => ({
+      acquireCount: lockAcquireCount,
+      releaseCount: lockReleaseCount,
+      nestedAttempts: nestedLockAttempts,
+      held: lockHeld
+    }),
+    injectSheetWriteFailure,
+    clearSheetWriteFailures,
+    getAuditLogs,
     getFullColumnAReadCount: () => fullColumnAReadCount
   };
 }

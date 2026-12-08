@@ -35,7 +35,7 @@ function createHandler(deps = {}) {
     }
 
     const ip = getClientIp(req);
-    const rl = checkRateLimit(`abandoned:${ip}`, 10, 5 * 60_000);
+    const rl = await checkRateLimit(`abandoned:${ip}`, 10, 5 * 60_000);
     if (!rl.allowed) {
       return sendJson(res, 429, 'rate_limited', 'Límite de solicitudes alcanzado.', null, {
         'Retry-After': String(rl.retryAfterSec)

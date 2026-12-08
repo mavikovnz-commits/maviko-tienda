@@ -14,6 +14,7 @@ const {
   normalizePhone,
   cleanText,
   sanitizeForSheet,
+  isValidEmail,
   isValidOrderCode,
   isValidCouponCode,
   formatCaracasTimestamp
@@ -26,7 +27,8 @@ const ALLOWED_ADMIN_ACTIONS = new Set([
   'cancel_order',
   'refund_order',
   'adjust_points',
-  'manage_coupon'
+  'manage_coupon',
+  'verify_account_email'
 ]);
 
 function createHandler(deps = {}) {
@@ -38,15 +40,28 @@ function createHandler(deps = {}) {
       return sendJson(res, 405, 'validation_error', 'Método no permitido. Usa POST.');
     }
 
+    const env = getEnv();
     const ip = getClientIp(req);
-    const rl = checkRateLimit(`admin:${ip}`, 30, 60_000);
+    const rl = await checkRateLimit(`admin:${ip}`, 30, 60_000, {
+      env,
+      failClosed: true
+    });
+    if (rl.storeUnavailable) {
+      return sendJson(
+        res,
+        503,
+        'server_error',
+        'Servicio de control de tasa administrativo temporalmente no disponible.',
+        null,
+        { 'Retry-After': String(rl.retryAfterSec) }
+      );
+    }
     if (!rl.allowed) {
       return sendJson(res, 429, 'rate_limited', 'Demasiadas solicitudes administrativas.', null, {
         'Retry-After': String(rl.retryAfterSec)
       });
     }
 
-    const env = getEnv();
     if (!verifyAdminAuthorization(req, env.ADMIN_API_SECRET)) {
       return sendJson(res, 401, 'unauthorized', 'Operación administrativa no autorizada.');
     }
@@ -83,6 +98,10 @@ function createHandler(deps = {}) {
         }
         payload.estado = nuevoEstado;
         payload.guia = sanitizeForSheet(body?.guia || '', 80);
+        payload.exceptional_override = Boolean(body?.exceptional_override);
+        if (payload.exceptional_override && !motivo) {
+          return sendJson(res, 400, 'validation_error', 'Una transición excepcional requiere indicar un motivo auditable.');
+        }
       }
 
       if (action === 'confirm_payment') {
@@ -142,6 +161,18 @@ function createHandler(deps = {}) {
         }
         payload.estado = estado;
       }
+    } else if (action === 'verify_account_email') {
+      const telefonoNorm = normalizePhone(body?.telefono);
+      const email = String(body?.email || '').trim().toLowerCase();
+      if (!telefonoNorm) {
+        return sendJson(res, 400, 'validation_error', 'Teléfono del cliente inválido.');
+      }
+      if (!isValidEmail(email)) {
+        return sendJson(res, 400, 'validation_error', 'Correo electrónico inválido.');
+      }
+      payload.telefono_normalizado = telefonoNorm;
+      payload.email = sanitizeForSheet(email, 150);
+      payload.verified = body?.verified !== false;
     }
 
     try {
@@ -155,9 +186,13 @@ function createHandler(deps = {}) {
             ? 404
             : backendRes.status === 'unauthorized'
               ? 403
-              : backendRes.status === 'validation_error'
-                ? 400
-                : 502;
+              : backendRes.status === 'conflict'
+                ? 409
+                : backendRes.status === 'rate_limited'
+                  ? 429
+                  : backendRes.status === 'validation_error'
+                    ? 400
+                    : 502;
         return sendJson(res, httpCode, backendRes.status, backendRes.message || 'Operación administrativa rechazada.');
       }
 
