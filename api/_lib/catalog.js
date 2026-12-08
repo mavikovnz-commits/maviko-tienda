@@ -33,6 +33,39 @@ function parseGvizJson(rawText) {
   return JSON.parse(text.slice(start, end + 1));
 }
 
+function optimizeExternalImageUrl(safeUrl) {
+  if (!safeUrl || !safeUrl.startsWith('https://')) return safeUrl;
+  try {
+    const parsed = new URL(safeUrl);
+    const host = parsed.hostname.toLowerCase();
+
+    // 1. Shopify CDN (/cdn/shop/...&width=5000 -> width=800)
+    if (parsed.pathname.includes('/cdn/shop/') && parsed.searchParams.has('width')) {
+      const w = Number.parseInt(parsed.searchParams.get('width'), 10);
+      if (Number.isFinite(w) && w > 800) {
+        parsed.searchParams.set('width', '800');
+        return parsed.toString();
+      }
+    }
+
+    // 2. Cencosud PIM Thumbor resizer (/adaptive-fit-in/1920x0/ -> /adaptive-fit-in/800x0/)
+    if (host === 'cl-cenco-pim-resizer.ecomm.cencosud.com' && /\/adaptive-fit-in\/1\d{3}x0\//.test(parsed.pathname)) {
+      parsed.pathname = parsed.pathname.replace(/\/adaptive-fit-in\/1\d{3}x0\//, '/adaptive-fit-in/800x0/');
+      return parsed.toString();
+    }
+
+    // 3. Falabella Media (/w=1200,h=1200, -> /w=800,h=800,)
+    if (host === 'media.falabella.com' && /\/w=1\d{3},h=1\d{3},/.test(parsed.pathname)) {
+      parsed.pathname = parsed.pathname.replace(/\/w=1\d{3},h=1\d{3},/, '/w=800,h=800,');
+      return parsed.toString();
+    }
+
+    return safeUrl;
+  } catch {
+    return safeUrl;
+  }
+}
+
 function parseCatalogFromGviz(gvizData) {
   if (!gvizData || !gvizData.table || !Array.isArray(gvizData.table.rows)) {
     return [];
@@ -92,7 +125,7 @@ function parseCatalogFromGviz(gvizData) {
     }
 
     const galeriaFotos = [obj.foto_1, obj.foto_2, obj.foto_3, obj.foto_4]
-      .map((u) => validateSafeMediaUrl(u))
+      .map((u) => optimizeExternalImageUrl(validateSafeMediaUrl(u)))
       .filter(Boolean);
 
     const videoURL = validateSafeMediaUrl(obj.video_url) || null;
@@ -419,6 +452,7 @@ function resetCatalogCacheForTests() {
 module.exports = {
   IMAGEN_RESPALDO,
   parseGvizJson,
+  optimizeExternalImageUrl,
   parseCatalogFromGviz,
   fetchCatalog,
   fetchAuthoritativeBCVRate,

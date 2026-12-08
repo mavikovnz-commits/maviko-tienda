@@ -2043,3 +2043,32 @@ test('Parche v2.2.1 (Fórmulas en Catalogo_Web): reserva atómica por última un
   assert.equal(buy3.statusCode, 200);
   assert.equal(catSheet._formulas.get(`${rowNum}:6`), originalFormula);
 });
+
+// ======================== OPTIMIZACIÓN AUTOMÁTICA DE IMÁGENES CDN =====================
+
+test('Rendimiento (Imágenes): optimizeExternalImageUrl reduce width=5000/1125, 1920x0 y w=1200 a 800px sin alterar otros hosts', () => {
+  const { optimizeExternalImageUrl } = require('../api/_lib/catalog');
+
+  assert.equal(
+    optimizeExternalImageUrl('https://multimarcasperfumes.cl/cdn/shop/files/a.webp?v=1&width=5000'),
+    'https://multimarcasperfumes.cl/cdn/shop/files/a.webp?v=1&width=800'
+  );
+  assert.equal(
+    optimizeExternalImageUrl('https://silkperfumes.cl/cdn/shop/files/b.png?v=2&width=1125'),
+    'https://silkperfumes.cl/cdn/shop/files/b.png?v=2&width=800'
+  );
+  assert.equal(
+    optimizeExternalImageUrl('https://cl-cenco-pim-resizer.ecomm.cencosud.com/unsafe/adaptive-fit-in/1920x0/prd-cl/img.jpg'),
+    'https://cl-cenco-pim-resizer.ecomm.cencosud.com/unsafe/adaptive-fit-in/800x0/prd-cl/img.jpg'
+  );
+  assert.equal(
+    optimizeExternalImageUrl('https://media.falabella.com/falabellaCL/80059606_1/w=1200,h=1200,fit=pad'),
+    'https://media.falabella.com/falabellaCL/80059606_1/w=800,h=800,fit=pad'
+  );
+  // Otros hosts y rutas locales quedan intactos
+  assert.equal(
+    optimizeExternalImageUrl('https://o2sports.cl/cdn/800/uploads/products/lg/prod.webp'),
+    'https://o2sports.cl/cdn/800/uploads/products/lg/prod.webp'
+  );
+  assert.equal(optimizeExternalImageUrl('./maviko-monogram.svg'), './maviko-monogram.svg');
+});
