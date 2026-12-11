@@ -1,4 +1,4 @@
-# MAVIKO — Esquema Real Verificado de Google Sheets (v2.2)
+# MAVIKO — Esquema Real Verificado de Google Sheets (v2.3)
 
 > [!IMPORTANT]
 > **Compatibilidad 100% con el Apps Script original de producción:** Todas las posiciones de columna abajo fueron verificadas directamente contra el `Code.gs` real de MAVIKO. **Ninguna columna existente se reordena ni elimina.** Las columnas adicionales recomendadas se añaden siempre al final (derecha) de cada hoja.
@@ -9,15 +9,15 @@
 
 ## 1. Hojas Operativas Existentes (Posiciones Exactas Verificadas)
 
-### 1.1 `Registro_Ventas` (Columnas A–Q originales)
+### 1.1 `Registro_Ventas` (Columnas A–Q originales + R–T opcionales de abonos)
 
 | Col | Índice | Campo | Tipo | Obligatorio | Descripción / Fuente |
 |---|---|---|---|---|---|
-| A | 0 | `ID_Venta` | Texto | Sí | Identificador único `MVK-VEN-2026-<UUID>` (Servidor) |
+| A | 0 | `ID_Venta` | Texto | Sí | Identificador único `MVK-VEN-2026-<UUID>` (Web) o `MVK-DIR-2026-<HEX>` (Venta Directa) |
 | B | 1 | `Fecha` | Fecha/Texto | Sí | Timestamp en `America/Caracas` (`dd/MM/yyyy HH:mm`) |
 | C | 2 | `Cliente` | Texto | Sí | Nombre y apellido sanitizado |
 | D | 3 | `Telefono` | Texto | Sí | WhatsApp formateado (`0412-xxxxxxx`, nunca empieza con `+`) |
-| E | 4 | `Metodo_Pago` | Texto | Sí | `Pago Móvil`, `Zelle` o `Efectivo / Divisas` |
+| E | 4 | `Metodo_Pago` | Texto | Sí | `Pago Móvil`, `Zelle`, `Efectivo / Divisas`, `Binance / USDT`, etc. |
 | F | 5 | `Referencia` | Texto | No | Referencia bancaria reportada |
 | G | 6 | `Agencia_Envio` | Texto | Sí | Agencia/modalidad permitida |
 | H | 7 | `Direccion` | Texto | Sí | Destino o `Retiro en Tienda` |
@@ -25,11 +25,12 @@
 | J | 9 | `Total_BS` | Número | Sí | Total en Bs calculado en servidor con tasa BCV vigente |
 | K | 10 | `Tasa_BCV` | Número | Sí | Tasa oficial BCV aplicada |
 | L | 11 | `Productos` | Texto | Sí | Detalle sanitizado de productos, tallas y cantidades |
-| M | 12 | `Estado` | Texto | Sí | Uno de los 9 estados oficiales (nunca inicia en `Pago confirmado`) |
+| M | 12 | `Estado` | Texto | Sí | Uno de los 10 estados oficiales (incluye `Pago parcial`; nunca inicia en `Pago confirmado` desde web) |
 | N | 13 | `Guia` | Texto | No | Número de guía (asignado por administración) |
-| O | 14 | `Puntos` | Número | Sí | `0` al crear pedido; se actualiza al confirmar pago vía `Points_Ledger` |
-| P | 15 | `Vendedor` | Texto | Sí | `WEB_VERIFICADA` |
-| Q | 16 | `Cupon_Notas` | Texto | No | Código de cupón y descuento aplicado (antes vacía `""`) |
+| O | 14 | `Puntos` | Número | Sí | `0` al crear pedido o en `Pago parcial`; se actualiza al liquidar/confirmar pago vía `Points_Ledger` |
+| P | 15 | `Vendedor` | Texto | Sí | `WEB_VERIFICADA`, `VENTA_DIRECTA` o nombre del vendedor |
+| Q | 16 | `Cupon_Notas` | Texto | No | Código de cupón, descuento, envío o notas internas |
+| R–T *(nuevas al final en v2.3)* | 17–19 | `Abonado_USD`, `Saldo_Pendiente_USD`, `Fecha_Limite` | Número/Texto | Automático | Control de abonos y saldo pendiente en ventas directas (agregadas a la derecha sin tocar A–Q) |
 
 ### 1.2 `Encargos_Web` (Columnas A–L originales + M–R opcionales)
 
@@ -91,12 +92,13 @@
 
 ---
 
-## 2. Hojas Auxiliares de Seguridad e Integridad (Creadas con 1 clic desde `MAVIKO Admin`)
+## 2. Hojas Auxiliares de Seguridad, Abonos e Integridad (Creadas con 1 clic desde `MAVIKO Admin`)
 
-1. **`OTP_Sessions`**: `Telefono_Norm`, `OTP_Hash`, `OTP_Salt`, `Expires_At_ISO`, `Attempts`, `Max_Attempts`, `Used`, `Created_At_ISO`.
-2. **`Account_Bindings`** *(nueva en v2.2 — Corrección 1)*: `Telefono_Norm`, `Email`, `Verificado` (`SI` / `NO`), `Verificado_Por`, `Fecha_Verificacion_ISO`, `Motivo`. Fuente confiable que vincula cada teléfono con su correo verificado para envío de OTP.
-3. **`Revoked_Sessions`** *(nueva en v2.2 — Corrección 1)*: `JTI`, `Telefono_Norm`, `Expires_At_ISO`, `Revoked_At_ISO`. Respaldo persistente de sesiones revocadas al cerrar sesión (`logout`).
-4. **`Idempotency_Log`** *(ampliada en v2.2 — Correcciones 2 y 4, retrocompatible con filas v2.1)*: `Request_ID`, `Payload_Hash`, `Codigo_Pedido`, `Order_State`, `Process_Status` (`PROCESSING` | `COMPLETED` | `FAILED`), `Stages_JSON`, `Telefono_Norm`, `Fecha_ISO`.
-5. **`Inventory_Reservations`** *(nueva en v2.2 — Sección 4)*: `Codigo_Pedido`, `Producto_ID`, `Nombre`, `Talla`, `Cantidad`, `Estado` (`RESERVADO` | `CONFIRMADO` | `LIBERADO`), `Fecha_ISO`, `Fecha_Actualizacion_ISO`. Control atómico de reserva y restauración de stock en `Catalogo_Web`.
-6. **`Points_Ledger`**: `Tx_ID`, `Fecha_ISO`, `Telefono_Norm`, `Codigo_Pedido`, `Tipo`, `Puntos`, `Operador`, `Nota`. *(Incluye herramienta idempotente **MAVIKO Admin → 2. Migrar puntos históricos confirmados** para importar compras confirmadas y suscriptores previos sin perder puntos ni duplicar).*
-7. **`Audit_Log`**: `Fecha_ISO`, `Accion`, `Entidad_ID`, `Operador`, `Detalle` (registra transiciones `EstadoAnterior -> EstadoNuevo`, operador, motivo, rechazos de autenticación/replay sin exponer secretos ni códigos OTP).
+1. **`Abonos_Pagos`** *(nueva en v2.3 — Ventas Directas y Abonos)*: `ID_Abono`, `ID_Venta`, `Fecha`, `Cliente`, `Telefono`, `Metodo_Pago`, `Monto_USD`, `Monto_BS`, `Tasa_BCV`, `Referencia`, `Recibido_Por`, `Nota`. Libro inmutable de cada abono recibido (1 fila = 1 abono) que alimenta `Registro_Ventas`, el cierre automático de saldo y el progreso visible en *Mi Cuenta · Pedidos*.
+2. **`OTP_Sessions`**: `Telefono_Norm`, `OTP_Hash`, `OTP_Salt`, `Expires_At_ISO`, `Attempts`, `Max_Attempts`, `Used`, `Created_At_ISO`.
+3. **`Account_Bindings`** *(nueva en v2.2 — Corrección 1)*: `Telefono_Norm`, `Email`, `Verificado` (`SI` / `NO`), `Verificado_Por`, `Fecha_Verificacion_ISO`, `Motivo`. Fuente confiable que vincula cada teléfono con su correo verificado para envío de OTP.
+4. **`Revoked_Sessions`** *(nueva en v2.2 — Corrección 1)*: `JTI`, `Telefono_Norm`, `Expires_At_ISO`, `Revoked_At_ISO`. Respaldo persistente de sesiones revocadas al cerrar sesión (`logout`).
+5. **`Idempotency_Log`** *(ampliada en v2.2 — Correcciones 2 y 4, retrocompatible con filas v2.1)*: `Request_ID`, `Payload_Hash`, `Codigo_Pedido`, `Order_State`, `Process_Status` (`PROCESSING` | `COMPLETED` | `FAILED`), `Stages_JSON`, `Telefono_Norm`, `Fecha_ISO`.
+6. **`Inventory_Reservations`** *(nueva en v2.2 — Sección 4)*: `Codigo_Pedido`, `Producto_ID`, `Nombre`, `Talla`, `Cantidad`, `Estado` (`RESERVADO` | `CONFIRMADO` | `LIBERADO`), `Fecha_ISO`, `Fecha_Actualizacion_ISO`. Control atómico de reserva y restauración de stock en `Catalogo_Web` (también utilizado en ventas directas).
+7. **`Points_Ledger`**: `Tx_ID`, `Fecha_ISO`, `Telefono_Norm`, `Codigo_Pedido`, `Tipo`, `Puntos`, `Operador`, `Nota`. *(Incluye herramienta idempotente **MAVIKO Admin → 2. Migrar puntos históricos confirmados** para importar compras confirmadas y suscriptores previos sin perder puntos ni duplicar).*
+8. **`Audit_Log`**: `Fecha_ISO`, `Accion`, `Entidad_ID`, `Operador`, `Detalle` (registra transiciones `EstadoAnterior -> EstadoNuevo`, ventas directas, abonos, operador, motivo, rechazos de autenticación/replay sin exponer secretos ni códigos OTP).

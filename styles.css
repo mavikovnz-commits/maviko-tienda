@@ -150,10 +150,69 @@ body[data-tema="halloween"] {
   background-image: radial-gradient(circle at top right, rgba(184, 83, 42, 0.07), transparent 45%);
 }
 
+/* ======================== BANNER INSTALACIÓN PWA (1 TOQUE) ======================== */
+
+@keyframes installBannerUp {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 14px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+.install-banner {
+  position: fixed;
+  left: 50%;
+  bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  width: calc(100% - 1.5rem);
+  max-width: 24rem;
+  z-index: 45;
+  background: rgba(20, 20, 19, 0.96);
+  color: #FAF8F5;
+  border: 1px solid rgba(232, 227, 220, 0.16);
+  border-radius: 1.25rem;
+  padding: 0.75rem 0.875rem;
+  box-shadow: 0 20px 42px -14px rgba(20, 20, 19, 0.45);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  animation: installBannerUp 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (min-width: 640px) {
+  .install-banner {
+    bottom: 1.25rem;
+  }
+}
+
+.install-banner-btn {
+  background-color: #B8532A;
+  color: #FAF8F5;
+  border-radius: 9999px;
+  padding: 0.5rem 0.95rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.2s ease, transform 0.15s ease;
+}
+
+.install-banner-btn:hover {
+  background-color: #9C421E;
+}
+
+.install-banner-btn:active {
+  transform: scale(0.96);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .skeleton-box,
   .animate-pulse,
-  .product-card {
+  .product-card,
+  .install-banner {
     animation: none !important;
     transition: none !important;
   }

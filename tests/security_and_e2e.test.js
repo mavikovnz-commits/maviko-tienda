@@ -2072,3 +2072,213 @@ test('Rendimiento (Imágenes): optimizeExternalImageUrl reduce width=5000/1125, 
   );
   assert.equal(optimizeExternalImageUrl('./maviko-monogram.svg'), './maviko-monogram.svg');
 });
+
+// ======================== VENTAS DIRECTAS Y ABONOS (v2.3) =============================
+
+test('Ventas Directas & Abonos (v2.3): flujo completo multiprenda, reserva stock, protección de confirmación parcial, abonos en Bs/USD, liquidación automática con puntos y visibilidad en Mi Cuenta', async () => {
+  const { runtime, handlers } = buildTestSuite();
+  const adminAuth = { authorization: `Bearer ${TEST_ENV.ADMIN_API_SECRET}` };
+  const clientPhone = '0412-8801122';
+  const clientNorm = '4128801122';
+
+  // 1. Crear venta directa con 2 artículos (1 de catálogo con stock + 1 artículo manual) y abono inicial de $30 sobre total $125
+  const rSale = createMockRes();
+  await handlers.admin(
+    createMockReq({
+      method: 'POST',
+      headers: adminAuth,
+      body: {
+        action: 'create_direct_sale',
+        cliente: 'Valentina Directa',
+        telefono: clientPhone,
+        metodo_pago: 'Pago Móvil',
+        referencia: 'REF-AB1',
+        tasa_bcv: 55,
+        abono_inicial_usd: 30,
+        fecha_limite: '2026-12-30',
+        vendedor: 'TIENDA_MARIA',
+        nota: 'Apartado 15 días',
+        items: [
+          { id: 'NK-AF1-01', talla: '40', cantidad: 1, precio_usd: 85, descontar_stock: true },
+          { id: '', nombre: 'Cartera Especial Manual', talla: 'Única', cantidad: 1, precio_usd: 40, descontar_stock: false }
+        ]
+      }
+    }),
+    rSale
+  );
+
+  assert.equal(rSale.statusCode, 200);
+  const saleData = rSale.json().data;
+  assert.match(saleData.codigo_pedido, /^MVK-DIR-\d{4}-[A-F0-9]{6}$/);
+  assert.equal(saleData.totalUSD, 125);
+  assert.equal(saleData.abonadoUSD, 30);
+  assert.equal(saleData.saldoPendienteUSD, 95);
+  assert.equal(saleData.estado, 'Pago parcial');
+  assert.equal(saleData.puntosAcreditados, 0, 'No debe acreditar puntos mientras haya saldo pendiente');
+  assert.equal(saleData.stockReservado, 1, 'Debe reservar el stock del producto de catálogo');
+
+  // Verificar que el stock de NK-AF1-01 talla 40 bajó de 2 a 1 en Catalogo_Web
+  const catRows = runtime.sheets.get('Catalogo_Web')._rows;
+  assert.equal(catRows[1][5], '40:1, 41:0');
+
+  // Verificar que se creó Abonos_Pagos con el 1er abono y Registro_Ventas conservó columnas A..Q + agregó R..T
+  const abonosRows = runtime.sheets.get('Abonos_Pagos')._rows;
+  assert.equal(abonosRows.length, 2);
+  assert.equal(abonosRows[1][1], saleData.codigo_pedido);
+  assert.equal(abonosRows[1][6], 30);
+
+  // 2. Protección: intentar confirmar pago manualmente mientras sigue en Pago parcial con saldo > 0 debe bloquearse
+  const rPremature = createMockRes();
+  await handlers.admin(
+    createMockReq({
+      method: 'POST',
+      headers: adminAuth,
+      body: { action: 'confirm_payment', codigo_pedido: saleData.codigo_pedido }
+    }),
+    rPremature
+  );
+  assert.equal(rPremature.statusCode, 400);
+  assert.match(rPremature.json().message, /saldo pendiente/i);
+
+  // 3. El cliente consulta Mi Cuenta (sesión autenticada) y ve el progreso de abonos y saldo pendiente
+  const sessionToken = createSessionToken(clientNorm, TEST_ENV.SESSION_SECRET);
+  const rAcc1 = createMockRes();
+  await handlers.account(
+    createMockReq({
+      method: 'GET',
+      headers: { cookie: `maviko_session=${sessionToken}` }
+    }),
+    rAcc1
+  );
+  assert.equal(rAcc1.statusCode, 200);
+  const acc1 = rAcc1.json().data;
+  assert.equal(acc1.puntosTotales, 0);
+  assert.equal(acc1.pedidos.length, 1);
+  assert.equal(acc1.pedidos[0].codigo, saleData.codigo_pedido);
+  assert.equal(acc1.pedidos[0].tipo, 'Venta Directa');
+  assert.equal(acc1.pedidos[0].tieneAbonos, true);
+  assert.equal(acc1.pedidos[0].abonadoUSD, '30.00');
+  assert.equal(acc1.pedidos[0].saldoPendienteUSD, '95.00');
+  assert.equal(acc1.pedidos[0].fechaLimite, '2026-12-30');
+  assert.equal(acc1.pedidos[0].abonos.length, 1);
+
+  // 4. Rechazar sobrepago (intentar abonar $100 cuando solo debe $95)
+  const rOverpay = createMockRes();
+  await handlers.admin(
+    createMockReq({
+      method: 'POST',
+      headers: adminAuth,
+      body: {
+        action: 'register_installment',
+        codigo_pedido: saleData.codigo_pedido,
+        monto_usd: 100,
+        metodo_pago: 'Zelle'
+      }
+    }),
+    rOverpay
+  );
+  assert.equal(rOverpay.statusCode, 400);
+  assert.match(rOverpay.json().message, /supera el saldo pendiente/i);
+
+  // 5. Registrar 2do abono en Bolívares con tasa BCV diferente (2750 Bs / 55 = $50 USD)
+  const rAb2 = createMockRes();
+  await handlers.admin(
+    createMockReq({
+      method: 'POST',
+      headers: adminAuth,
+      body: {
+        action: 'register_installment',
+        codigo_pedido: saleData.codigo_pedido,
+        monto_bs: 2750,
+        tasa_bcv: 55,
+        metodo_pago: 'Pago Móvil',
+        referencia: 'REF-AB2',
+        nota: '2do abono en Bs'
+      }
+    }),
+    rAb2
+  );
+  assert.equal(rAb2.statusCode, 200);
+  const ab2 = rAb2.json().data;
+  assert.equal(ab2.montoUSD, 50);
+  assert.equal(ab2.abonadoUSD, 80);
+  assert.equal(ab2.saldoPendienteUSD, 45);
+  assert.equal(ab2.estado, 'Pago parcial');
+  assert.equal(ab2.pagadoCompleto, false);
+
+  // 6. Registrar 3er y último abono ($45) -> liquida al 100%, pasa a Pago confirmado y acredita 125 puntos VIP
+  const rAb3 = createMockRes();
+  await handlers.admin(
+    createMockReq({
+      method: 'POST',
+      headers: adminAuth,
+      body: {
+        action: 'register_installment',
+        codigo_pedido: saleData.codigo_pedido,
+        monto_usd: 45,
+        metodo_pago: 'Efectivo / Divisas',
+        referencia: 'EFECTIVO',
+        nota: 'Saldo final'
+      }
+    }),
+    rAb3
+  );
+  assert.equal(rAb3.statusCode, 200);
+  const ab3 = rAb3.json().data;
+  assert.equal(ab3.abonadoUSD, 125);
+  assert.equal(ab3.saldoPendienteUSD, 0);
+  assert.equal(ab3.estado, 'Pago confirmado');
+  assert.equal(ab3.pagadoCompleto, true);
+  assert.equal(ab3.puntosAcreditados, 125);
+
+  // Verificar en Mi Cuenta que ahora tiene 125 puntos y saldo $0.00 con 3 abonos registrados
+  const rAcc2 = createMockRes();
+  await handlers.account(
+    createMockReq({
+      method: 'GET',
+      headers: { cookie: `maviko_session=${sessionToken}` }
+    }),
+    rAcc2
+  );
+  assert.equal(rAcc2.statusCode, 200);
+  const acc2 = rAcc2.json().data;
+  assert.equal(acc2.puntosTotales, 125);
+  assert.equal(acc2.pedidos[0].estado, 'Pago confirmado');
+  assert.equal(acc2.pedidos[0].saldoPendienteUSD, '0.00');
+  assert.equal(acc2.pedidos[0].abonos.length, 3);
+
+  // 7. Cancelar una venta directa en Pago parcial restaura el stock automáticamente
+  const rSaleCancel = createMockRes();
+  await handlers.admin(
+    createMockReq({
+      method: 'POST',
+      headers: adminAuth,
+      body: {
+        action: 'create_direct_sale',
+        cliente: 'Cliente Cancelado',
+        telefono: '0412-8809999',
+        metodo_pago: 'Efectivo / Divisas',
+        abono_inicial_usd: 20,
+        items: [{ id: 'LAST-UNIT-01', talla: 'Única', cantidad: 1, precio_usd: 60, descontar_stock: true }]
+      }
+    }),
+    rSaleCancel
+  );
+  assert.equal(rSaleCancel.statusCode, 200);
+  const cancelCode = rSaleCancel.json().data.codigo_pedido;
+  assert.equal(runtime.sheets.get('Catalogo_Web')._rows[3][5], 'Única:0');
+
+  const rDoCancel = createMockRes();
+  await handlers.admin(
+    createMockReq({
+      method: 'POST',
+      headers: adminAuth,
+      body: { action: 'cancel_order', codigo_pedido: cancelCode, motivo: 'Cliente desistió del apartado' }
+    }),
+    rDoCancel
+  );
+  assert.equal(rDoCancel.statusCode, 200);
+  assert.equal(rDoCancel.json().data.stockRestaurado, 1);
+  assert.equal(runtime.sheets.get('Catalogo_Web')._rows[3][5], 'Única:1');
+  assert.equal(runtime.isLockHeld(), false, 'El bloqueo nunca debe quedar retenido tras operaciones de ventas directas/abonos');
+});

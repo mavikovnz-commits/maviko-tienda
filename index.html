@@ -28,7 +28,7 @@
   <link rel="icon" type="image/svg+xml" href="./maviko-monogram.svg">
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
-  <link rel="manifest" href="./manifest.json">
+  <link rel="manifest" href="/manifest.json">
   <meta name="theme-color" content="#FAF8F5">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -60,13 +60,19 @@
     }
   </script>
 
-  <!-- CAPTURA TEMPRANA DE INSTALACIÓN PWA (ANTES DE CARGAR SCRIPTS EXTERNOS) -->
+  <!-- CAPTURA TEMPRANA DE INSTALACIÓN PWA Y REGISTRO INMEDIATO DE SERVICE WORKER -->
   <script>
     window.__mavikoDeferredInstallPrompt = null;
     window.addEventListener('beforeinstallprompt', function (e) {
       e.preventDefault();
       window.__mavikoDeferredInstallPrompt = e;
+      if (typeof window.__mavikoOnInstallPromptReady === 'function') {
+        window.__mavikoOnInstallPromptReady(e);
+      }
     });
+    if ('serviceWorker' in navigator) {
+      window.__mavikoSwPromise = navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(function () { return null; });
+    }
   </script>
 
   <!-- Tailwind CSS estático (sin Play CDN en runtime), FontAwesome con SRI & Estilos propios -->
@@ -1089,6 +1095,23 @@
     <span class="hidden sm:inline-block absolute left-14 bg-white border border-[#E8E3DC] text-[#141413] text-xs font-medium px-3 py-1.5 rounded-full shadow-md opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity whitespace-nowrap ml-1">
       Asesoría por WhatsApp
     </span>
+  </div>
+
+  <!-- BANNER AUTOMÁTICO DE INSTALACIÓN PWA (SOLO CUANDO EL NAVEGADOR HABILITA INSTALACIÓN EN 1 TOQUE) -->
+  <div id="bannerInstalarApp" role="region" aria-label="Instalar Maviko App" class="hidden install-banner">
+    <div class="flex items-center gap-3">
+      <img src="/icon-192.png" onerror="this.onerror=null; this.src='./maviko-monogram.svg';" alt="Maviko App" class="w-10 h-10 rounded-xl border border-white/10 bg-[#FAF8F5] object-cover shrink-0">
+      <div class="min-w-0 flex-1 leading-tight">
+        <p class="text-xs font-semibold text-[#FAF8F5] truncate">Instalar Maviko App</p>
+        <p class="text-[11px] text-[#E7E3DC]/80 truncate">Compra más rápido desde tu pantalla de inicio</p>
+      </div>
+      <button type="button" onclick="accionInstalarApp()" class="install-banner-btn shrink-0">
+        Instalar
+      </button>
+      <button type="button" onclick="cerrarBannerInstalar(true)" class="text-[#E7E3DC]/80 hover:text-white p-1 cursor-pointer shrink-0" aria-label="Cerrar aviso de instalación">
+        <i class="fa-solid fa-xmark text-xs"></i>
+      </button>
+    </div>
   </div>
 
   <!-- CAPA RESERVADA -->

@@ -8,6 +8,7 @@ const ORDER_STATES = Object.freeze([
   'Pendiente de pago',
   'Pago reportado',
   'Pago en revisión',
+  'Pago parcial',
   'Pago confirmado',
   'En preparación',
   'Enviado',
@@ -191,7 +192,7 @@ function isValidRequestId(reqId) {
 
 function isValidOrderCode(code) {
   const s = String(code || '').trim().toUpperCase();
-  return /^MVK-(?:VEN-\d{4}-[A-F0-9-]{8,36}|\d{4}-[A-Z0-9]{4,12})$/.test(s);
+  return /^MVK-(?:(?:VEN|DIR)-\d{4}-[A-F0-9-]{4,36}|\d{4}-[A-Z0-9]{4,12})$/.test(s);
 }
 
 function isValidReference(ref) {

@@ -1,16 +1,15 @@
-const CACHE_NAME = 'maviko-cache-v32';
+const CACHE_NAME = 'maviko-cache-v34';
 const ASSETS_TO_CACHE = [
-  './',
-  './index.html',
-  './tailwind.min.css',
-  './styles.css',
-  './app.js',
-  './manifest.json',
-  './maviko-monogram.svg',
-  './icon-192.png',
-  './icon-512.png',
-  './icon-maskable-512.png',
-  './apple-touch-icon.png'
+  '/',
+  '/tailwind.min.css',
+  '/styles.css',
+  '/app.js',
+  '/manifest.json',
+  '/maviko-monogram.svg',
+  '/icon-192.png',
+  '/icon-512.png',
+  '/icon-maskable-512.png',
+  '/apple-touch-icon.png'
 ];
 
 self.addEventListener('install', (event) => {
@@ -40,7 +39,7 @@ self.addEventListener('activate', (event) => {
 });
 
 function shouldCacheResponse(response) {
-  if (!response || !response.ok || response.type !== 'basic') return false;
+  if (!response || !response.ok || response.redirected || response.type !== 'basic') return false;
   const cc = (response.headers.get('Cache-Control') || '').toLowerCase();
   if (cc.includes('no-store') || cc.includes('private')) return false;
   return true;
@@ -90,7 +89,7 @@ self.addEventListener('fetch', (event) => {
       .catch(() =>
         caches.match(event.request).then((cached) => {
           if (cached) return cached;
-          if (event.request.mode === 'navigate') return caches.match('./index.html');
+          if (event.request.mode === 'navigate') return caches.match('/');
           return cached;
         })
       )

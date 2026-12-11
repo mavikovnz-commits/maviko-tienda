@@ -1397,42 +1397,137 @@ function iniciarContadorBCV() {
 
 // ======================== PWA INSTALACIÓN (ANDROID + iOS + IN-APP) ========================
 
+const PWA_BANNER_DISMISS_KEY = 'maviko_pwa_banner_dismissed_at';
+const PWA_BANNER_COOLDOWN_MS = 3 * 24 * 60 * 60 * 1000;
+
 function esAppInstalada() {
   return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
 }
 
+async function estaInstaladaEnDispositivo() {
+  if (esAppInstalada()) return true;
+  if (typeof navigator.getInstalledRelatedApps !== 'function') return false;
+  try {
+    const apps = await navigator.getInstalledRelatedApps();
+    return Array.isArray(apps) && apps.length > 0;
+  } catch (e) {
+    return false;
+  }
+}
+
+function bannerInstalarEnCooldown() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('instalar') === '1') return false;
+    const raw = localStorage.getItem(PWA_BANNER_DISMISS_KEY);
+    if (!raw) return false;
+    const ts = Number(raw);
+    return Number.isFinite(ts) && (Date.now() - ts) < PWA_BANNER_COOLDOWN_MS;
+  } catch (e) {
+    return false;
+  }
+}
+
+function cerrarBannerInstalar(recordar = false) {
+  document.getElementById('bannerInstalarApp')?.classList.add('hidden');
+  if (recordar) {
+    try {
+      localStorage.setItem(PWA_BANNER_DISMISS_KEY, String(Date.now()));
+    } catch (e) {}
+  }
+}
+
+function mostrarBannerInstalarSiAplica() {
+  const banner = document.getElementById('bannerInstalarApp');
+  if (!banner) return;
+  const promptEvt = eventoInstalacionDirecta || window.__mavikoDeferredInstallPrompt;
+  if (!promptEvt || esAppInstalada() || bannerInstalarEnCooldown()) {
+    banner.classList.add('hidden');
+    return;
+  }
+  const modalAbierto = !document.getElementById('modalInstalarApp')?.classList.contains('hidden');
+  if (modalAbierto) return;
+  banner.classList.remove('hidden');
+}
+
+function restaurarBotonInstalarUI() {
+  const icono = document.getElementById('iconoInstalarApp');
+  const texto = document.getElementById('textoInstalarApp');
+  const btn = document.getElementById('btnInstalarApp');
+  const listo = Boolean(eventoInstalacionDirecta || window.__mavikoDeferredInstallPrompt);
+  if (icono) {
+    icono.className = listo
+      ? "fa-solid fa-download text-[11px] text-[#B8532A]"
+      : "fa-solid fa-download text-[11px] text-[#6B665E]";
+  }
+  if (texto) texto.innerText = "App";
+  if (btn) {
+    btn.classList.toggle('border-[#B8532A]', listo);
+    btn.title = listo ? "Instalar Maviko App en 1 toque" : "Instalar Maviko App en tu dispositivo";
+  }
+}
+
+function actualizarModalInstalacionSiAbierto() {
+  const modal = document.getElementById('modalInstalarApp');
+  if (!modal || modal.classList.contains('hidden')) return;
+  const promptEvt = eventoInstalacionDirecta || window.__mavikoDeferredInstallPrompt;
+  if (!promptEvt) return;
+
+  const box = document.getElementById('instruccionesInstalacion');
+  const extra = document.getElementById('accionesInstalacionExtra');
+  if (!box || !extra) return;
+
+  box.innerHTML = `
+    <p class="font-semibold text-[#141413] flex items-center gap-1.5">
+      <i class="fa-solid fa-circle-check text-[#B8532A]"></i> ¡Instalación directa lista!
+    </p>
+    <p class="text-[#6B665E]">Tu navegador ya habilitó la instalación automática de <strong class="text-[#141413]">Maviko App</strong> en 1 toque.</p>
+  `;
+  extra.innerHTML = `
+    <button type="button" onclick="accionInstalarApp()" class="w-full bg-[#B8532A] hover:bg-[#9C421E] text-[#FAF8F5] font-semibold py-2.5 rounded-full text-xs cursor-pointer flex items-center justify-center gap-2">
+      <i class="fa-solid fa-download"></i> Instalar Maviko ahora
+    </button>
+    <button type="button" onclick="toggleModalInstalar(false)" class="w-full bg-white hover:border-[#141413] text-[#141413] font-medium py-2 rounded-full text-xs cursor-pointer border border-[#E8E3DC]">
+      Ahora no
+    </button>
+  `;
+}
+
+function onInstallPromptReady(e) {
+  eventoInstalacionDirecta = e;
+  window.__mavikoDeferredInstallPrompt = e;
+  const btn = document.getElementById('btnInstalarApp');
+  if (btn && !esAppInstalada()) {
+    btn.classList.remove('hidden');
+  }
+  restaurarBotonInstalarUI();
+  actualizarModalInstalacionSiAbierto();
+  mostrarBannerInstalarSiAplica();
+}
+
+window.__mavikoOnInstallPromptReady = onInstallPromptReady;
+
 function actualizarVisibilidadBotonInstalar() {
   const btn = document.getElementById('btnInstalarApp');
-  if (!btn) return;
   if (!eventoInstalacionDirecta && window.__mavikoDeferredInstallPrompt) {
     eventoInstalacionDirecta = window.__mavikoDeferredInstallPrompt;
   }
   if (esAppInstalada()) {
-    btn.classList.add('hidden');
-  } else {
-    btn.classList.remove('hidden');
-    if (eventoInstalacionDirecta) {
-      btn.classList.add('border-[#B8532A]');
-    }
+    if (btn) btn.classList.add('hidden');
+    cerrarBannerInstalar(false);
+    return;
   }
+  if (btn) btn.classList.remove('hidden');
+  restaurarBotonInstalarUI();
+  mostrarBannerInstalarSiAplica();
 }
-
-window.addEventListener('beforeinstallprompt', (e) => {
-  e.preventDefault();
-  eventoInstalacionDirecta = e;
-  window.__mavikoDeferredInstallPrompt = e;
-  const btn = document.getElementById('btnInstalarApp');
-  if (btn) {
-    btn.classList.remove('hidden');
-    btn.classList.add('border-[#B8532A]');
-  }
-});
 
 window.addEventListener('appinstalled', () => {
   eventoInstalacionDirecta = null;
   window.__mavikoDeferredInstallPrompt = null;
   const btn = document.getElementById('btnInstalarApp');
   if (btn) btn.classList.add('hidden');
+  cerrarBannerInstalar(false);
   toggleModalInstalar(false);
   mostrarToast("¡Maviko App instalada en tu pantalla de inicio!", "Instalación Completada", true);
 });
@@ -1441,23 +1536,55 @@ async function accionInstalarApp() {
   vibrar();
   const promptEvt = eventoInstalacionDirecta || window.__mavikoDeferredInstallPrompt;
   if (promptEvt) {
+    eventoInstalacionDirecta = null;
+    window.__mavikoDeferredInstallPrompt = null;
+    cerrarBannerInstalar(false);
+    toggleModalInstalar(false);
     try {
-      promptEvt.prompt();
+      // Llamar prompt() de forma síncrona para preservar el gesto de usuario del navegador
+      const promptResult = promptEvt.prompt();
+      if (promptResult && typeof promptResult.then === 'function') {
+        await promptResult;
+      }
       const { outcome } = await promptEvt.userChoice;
       if (outcome === 'accepted') {
         const icono = document.getElementById('iconoInstalarApp');
         const texto = document.getElementById('textoInstalarApp');
-        if (icono && texto) {
-          icono.className = "fa-solid fa-circle-notch fa-spin text-xs";
-          texto.innerText = "Instalando...";
-        }
+        if (icono) icono.className = "fa-solid fa-circle-notch fa-spin text-xs text-[#B8532A]";
+        if (texto) texto.innerText = "Instalando...";
+        mostrarToast("Instalando Maviko App en tu dispositivo...", "Maviko App", true);
+      } else {
+        restaurarBotonInstalarUI();
       }
-      eventoInstalacionDirecta = null;
-      window.__mavikoDeferredInstallPrompt = null;
       return;
     } catch (err) {
-      eventoInstalacionDirecta = null;
-      window.__mavikoDeferredInstallPrompt = null;
+      restaurarBotonInstalarUI();
+    }
+  }
+
+  if (esAppInstalada()) {
+    actualizarVisibilidadBotonInstalar();
+    mostrarToast("Ya estás usando Maviko App instalada.", "Maviko App", true);
+    return;
+  }
+
+  if (await estaInstaladaEnDispositivo()) {
+    const box = document.getElementById('instruccionesInstalacion');
+    const extra = document.getElementById('accionesInstalacionExtra');
+    if (box && extra) {
+      box.innerHTML = `
+        <p class="font-semibold text-[#141413] flex items-center gap-1.5">
+          <i class="fa-solid fa-circle-check text-[#B8532A]"></i> ¡Maviko App ya está instalada!
+        </p>
+        <p class="text-[#6B665E]">Tu dispositivo ya tiene la app de <strong class="text-[#141413]">Maviko</strong> instalada, por eso el navegador no muestra la descarga de nuevo. Búscala en tu pantalla de inicio o cajón de aplicaciones.</p>
+      `;
+      extra.innerHTML = `
+        <button type="button" onclick="toggleModalInstalar(false)" class="w-full bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium py-2.5 rounded-full text-xs cursor-pointer">
+          Entendido
+        </button>
+      `;
+      toggleModalInstalar(true);
+      return;
     }
   }
 
@@ -1470,12 +1597,14 @@ function mostrarGuiaInstalacion() {
   const esIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const esAndroid = /Android/i.test(ua);
   const esInApp = /Instagram|FBAN|FBAV|TikTok|WhatsApp|Line|; wv\)/i.test(ua);
+  const esSafariIOS = esIOS && /Safari/i.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS|Instagram|FBAN|FBAV|WhatsApp/i.test(ua);
   const esNavegadorNoChromeAndroid = esAndroid && (
     esInApp ||
     /HuaweiBrowser|HonorBrowser|HMSCore|SamsungBrowser|MiuiBrowser|OPR|Opera|UCBrowser|Firefox/i.test(ua) ||
     !/Chrome\/\d+/i.test(ua)
   );
-  const intentChromeUrl = `intent://${window.location.host}${window.location.pathname}#Intent;scheme=https;package=com.android.chrome;end`;
+  const rutaIntent = window.location.pathname === '/' ? '/?instalar=1' : `${window.location.pathname}?instalar=1`;
+  const intentChromeUrl = `intent://${window.location.host}${rutaIntent}#Intent;scheme=https;package=com.android.chrome;end`;
 
   const box = document.getElementById('instruccionesInstalacion');
   const extra = document.getElementById('accionesInstalacionExtra');
@@ -1490,8 +1619,25 @@ function mostrarGuiaInstalacion() {
       <a href="${intentChromeUrl}" class="w-full bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium py-2.5 rounded-full text-xs cursor-pointer flex items-center justify-center gap-2">
         <i class="fa-brands fa-chrome text-sm"></i> Abrir directo en Chrome para instalar
       </a>
-      <button onclick="copiarEnlaceTienda()" class="w-full bg-white hover:border-[#141413] text-[#141413] font-medium py-2 rounded-full text-xs cursor-pointer flex items-center justify-center gap-2 border border-[#E8E3DC]">
+      <button type="button" onclick="copiarEnlaceTienda()" class="w-full bg-white hover:border-[#141413] text-[#141413] font-medium py-2 rounded-full text-xs cursor-pointer flex items-center justify-center gap-2 border border-[#E8E3DC]">
         <i class="fa-regular fa-copy"></i> Copiar enlace
+      </button>
+    `;
+  } else if (esIOS && !esSafariIOS) {
+    box.innerHTML = `
+      <p class="text-[#B8532A] font-semibold flex items-center gap-1.5"><i class="fa-solid fa-compass"></i> Ábrela en Safari (iPhone / iPad)</p>
+      <p class="text-[#6B665E]">Apple solo permite instalar apps web desde <strong class="text-[#141413]">Safari</strong>:</p>
+      <ol class="list-decimal list-inside space-y-2 text-[#6B665E]">
+        <li>Copia el enlace o toca el ícono de <strong class="text-[#141413]">Abrir en Safari</strong>.</li>
+        <li>En Safari, toca <strong class="text-[#141413]">Compartir</strong> <span class="inline-block bg-[#FAF8F5] px-1.5 py-0.5 rounded border border-[#E8E3DC]"><i class="fa-solid fa-arrow-up-from-bracket text-[#B8532A]"></i></span> y elige <strong class="text-[#141413]">"Agregar a inicio"</strong>.</li>
+      </ol>
+    `;
+    extra.innerHTML = `
+      <button type="button" onclick="copiarEnlaceTienda()" class="w-full bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium py-2.5 rounded-full text-xs cursor-pointer flex items-center justify-center gap-2">
+        <i class="fa-regular fa-copy"></i> Copiar enlace para Safari
+      </button>
+      <button type="button" onclick="toggleModalInstalar(false)" class="w-full bg-white hover:border-[#141413] text-[#141413] font-medium py-2 rounded-full text-xs cursor-pointer border border-[#E8E3DC]">
+        Entendido
       </button>
     `;
   } else if (esIOS) {
@@ -1502,9 +1648,10 @@ function mostrarGuiaInstalacion() {
         <li>Desliza hacia abajo y elige <strong class="text-[#141413]">"Agregar a inicio"</strong> <i class="fa-regular fa-square-plus text-[#B8532A]"></i>.</li>
         <li>Pulsa <strong class="text-[#141413]">Agregar</strong> arriba a la derecha.</li>
       </ol>
+      <p class="text-[10px] text-[#6B665E] pt-1">Por políticas de Apple, iOS siempre solicita este paso manual desde Safari.</p>
     `;
     extra.innerHTML = `
-      <button onclick="toggleModalInstalar(false)" class="w-full bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium py-2.5 rounded-full text-xs cursor-pointer">
+      <button type="button" onclick="toggleModalInstalar(false)" class="w-full bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium py-2.5 rounded-full text-xs cursor-pointer">
         Entendido
       </button>
     `;
@@ -1513,7 +1660,7 @@ function mostrarGuiaInstalacion() {
       <p class="font-semibold text-[#141413]">Instalar en tu Android:</p>
       <p class="text-[#6B665E]">Para instalación directa en 1 toque, ábrela en <strong class="text-[#141413]">Google Chrome</strong> o agrégala desde el menú de este navegador:</p>
       <ol class="list-decimal list-inside space-y-1.5 text-[#6B665E]">
-        <li>Toca <strong class="text-[#141413]">"Abrir en Chrome"</strong> abajo y luego pulsa <strong class="text-[#141413]">App</strong>.</li>
+        <li>Toca <strong class="text-[#141413]">"Abrir en Chrome"</strong> abajo y pulsa <strong class="text-[#141413]">Instalar</strong>.</li>
         <li>O en este navegador toca el menú <strong class="text-[#141413]">(≡ o ⋮)</strong> → <strong class="text-[#141413]">"Añadir a pantalla de inicio"</strong>.</li>
       </ol>
     `;
@@ -1521,7 +1668,7 @@ function mostrarGuiaInstalacion() {
       <a href="${intentChromeUrl}" class="w-full bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium py-2.5 rounded-full text-xs cursor-pointer flex items-center justify-center gap-2">
         <i class="fa-brands fa-chrome text-sm"></i> Abrir en Google Chrome
       </a>
-      <button onclick="copiarEnlaceTienda()" class="w-full bg-white hover:border-[#141413] text-[#141413] font-medium py-2 rounded-full text-xs cursor-pointer flex items-center justify-center gap-2 border border-[#E8E3DC]">
+      <button type="button" onclick="copiarEnlaceTienda()" class="w-full bg-white hover:border-[#141413] text-[#141413] font-medium py-2 rounded-full text-xs cursor-pointer flex items-center justify-center gap-2 border border-[#E8E3DC]">
         <i class="fa-regular fa-copy"></i> Copiar enlace
       </button>
     `;
@@ -1533,10 +1680,10 @@ function mostrarGuiaInstalacion() {
         <li>Selecciona <strong class="text-[#141413]">"Instalar aplicación"</strong> o <strong class="text-[#141413]">"Añadir a pantalla de inicio"</strong>.</li>
         <li>Confirma tocando <strong class="text-[#141413]">Instalar</strong>.</li>
       </ol>
-      <p class="text-[10px] text-[#6B665E] pt-1">Nota: Si ya la habías instalado o cerrado el aviso antes, Chrome puede tardar unos minutos en mostrar el diálogo automático.</p>
+      <p class="text-[10px] text-[#6B665E] pt-1">Nota: Chrome bloquea el aviso automático en modo incógnito, si ya la instalaste antes o si cerraste el aviso recientemente.</p>
     `;
     extra.innerHTML = `
-      <button onclick="toggleModalInstalar(false)" class="w-full bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium py-2.5 rounded-full text-xs cursor-pointer">
+      <button type="button" onclick="toggleModalInstalar(false)" class="w-full bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium py-2.5 rounded-full text-xs cursor-pointer">
         Entendido
       </button>
     `;
@@ -1547,9 +1694,10 @@ function mostrarGuiaInstalacion() {
         <li>Haz clic en el ícono de <strong class="text-[#141413]">instalar</strong> <i class="fa-solid fa-desktop text-[#B8532A]"></i> en la parte derecha de la barra de direcciones.</li>
         <li>O abre el menú del navegador y elige <strong class="text-[#141413]">"Instalar Maviko"</strong>.</li>
       </ol>
+      <p class="text-[10px] text-[#6B665E] pt-1">Nota: Si estás en modo incógnito o ya instalaste la app antes, el navegador no dispara la ventana automática.</p>
     `;
     extra.innerHTML = `
-      <button onclick="toggleModalInstalar(false)" class="w-full bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium py-2.5 rounded-full text-xs cursor-pointer">
+      <button type="button" onclick="toggleModalInstalar(false)" class="w-full bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium py-2.5 rounded-full text-xs cursor-pointer">
         Entendido
       </button>
     `;
@@ -1560,6 +1708,7 @@ function mostrarGuiaInstalacion() {
 
 function toggleModalInstalar(abrir) {
   document.getElementById('modalInstalarApp')?.classList.toggle('hidden', !abrir);
+  if (abrir) cerrarBannerInstalar(false);
 }
 
 function copiarEnlaceTienda() {
@@ -2971,8 +3120,53 @@ function renderTarjetaPedido(p) {
   const tieneGuia = guiaLimpia && !/^pendiente$/i.test(guiaLimpia) && guiaLimpia !== '-';
   const rastreo = tieneGuia ? obtenerUrlRastreo(guiaLimpia, p.agencia || p.productos) : null;
   const codigoVisible = p.codigo ? `<span class="font-mono text-[10px] font-semibold bg-[#F2EFE9] text-[#141413] px-2 py-0.5 rounded-full border border-[#E8E3DC]">${escapeHTML(p.codigo)}</span>` : '';
+  const tipoBadge = p.tipo === 'Venta Directa'
+    ? `<span class="text-[9px] font-semibold uppercase tracking-wider bg-[#FAF8F5] text-[#6B665E] px-2 py-0.5 rounded-full border border-[#E8E3DC]">Venta Directa</span>`
+    : '';
   const estadoTexto = String(p.estado || 'Pendiente de pago');
-  const msgWa = `¡Hola Maviko! Consulto el estado de mi pedido${p.codigo ? ' ' + p.codigo : ''} (${p.fecha || 'reciente'}).`;
+
+  const totalNum = parseFloat(p.totalUSD || 0) || 0;
+  const abonadoNum = parseFloat(p.abonadoUSD || 0) || 0;
+  const saldoNum = parseFloat(p.saldoPendienteUSD || 0) || 0;
+  const abonosList = Array.isArray(p.abonos) ? p.abonos : [];
+  const mostrarBloqueAbonos = Boolean(
+    p.tieneAbonos && (saldoNum > 0.009 || abonosList.length > 1 || estadoTexto === 'Pago parcial')
+  );
+  const pctPagado = totalNum > 0 ? Math.min(100, Math.round((abonadoNum / totalNum) * 100)) : 0;
+
+  const msgWa = saldoNum > 0.009
+    ? `¡Hola Maviko! Quiero consultar o reportar un abono para mi pedido${p.codigo ? ' ' + p.codigo : ''} (Saldo pendiente: $${saldoNum.toFixed(2)} USD).`
+    : `¡Hola Maviko! Consulto el estado de mi pedido${p.codigo ? ' ' + p.codigo : ''} (${p.fecha || 'reciente'}).`;
+
+  const bloqueAbonosHTML = mostrarBloqueAbonos
+    ? `
+      <div class="bg-[#FAF8F5] border border-[#E8E3DC] rounded-xl p-3 space-y-2">
+        <div class="flex items-center justify-between gap-2 text-[11px]">
+          <span class="text-[#6B665E] font-medium">Progreso de abonos (${pctPagado}%)</span>
+          ${saldoNum > 0.009
+            ? `<span class="font-semibold text-[#B8532A]">Saldo pendiente: $${saldoNum.toFixed(2)} USD</span>`
+            : `<span class="font-semibold text-[#141413]">Liquidado 100%</span>`}
+        </div>
+        <div class="w-full bg-[#E8E3DC] h-1.5 rounded-full overflow-hidden">
+          <div class="bg-[#B8532A] h-full rounded-full" style="width: ${pctPagado}%"></div>
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-1 text-[10px] text-[#6B665E]">
+          <span>Abonado: <strong class="text-[#141413]">$${abonadoNum.toFixed(2)}</strong> de $${totalNum.toFixed(2)} USD</span>
+          ${p.fechaLimite ? `<span>Límite: <strong class="text-[#141413]">${escapeHTML(p.fechaLimite)}</strong></span>` : ''}
+        </div>
+        ${abonosList.length > 0 ? `
+          <div class="pt-1.5 border-t border-[#E8E3DC] space-y-1">
+            ${abonosList.map((ab) => `
+              <div class="flex items-center justify-between text-[10px] text-[#6B665E]">
+                <span>${escapeHTML(ab.fecha || '')}${ab.metodoPago ? ' · ' + escapeHTML(ab.metodoPago) : ''}</span>
+                <strong class="text-[#141413]">$${escapeHTML(ab.montoUSD || '0.00')}</strong>
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
+      </div>
+    `
+    : '';
 
   const timelineHTML = paso < 0
     ? `<div class="bg-[#FAF8F5] border border-[#E8E3DC] rounded-xl px-3 py-2 text-[11px] text-[#6B665E]">Estado: <strong class="text-[#B8532A]">${escapeHTML(estadoTexto)}</strong></div>`
@@ -3003,6 +3197,7 @@ function renderTarjetaPedido(p) {
         <div class="space-y-1 min-w-0">
           <div class="flex items-center gap-1.5 flex-wrap">
             ${codigoVisible}
+            ${tipoBadge}
             <span class="text-[11px] text-[#6B665E]">${escapeHTML(p.fecha || 'Reciente')}</span>
           </div>
           <p class="text-xs font-medium text-[#141413] leading-snug">${escapeHTML(p.productos || 'Pedido Maviko')}</p>
@@ -3012,6 +3207,8 @@ function renderTarjetaPedido(p) {
           ${Number(p.puntos) > 0 ? `<p class="text-[10px] font-semibold text-[#B8532A]">+${escapeHTML(p.puntos)} pts</p>` : ''}
         </div>
       </div>
+
+      ${bloqueAbonosHTML}
 
       ${timelineHTML}
 
@@ -3024,7 +3221,7 @@ function renderTarjetaPedido(p) {
         <div class="flex items-center gap-1.5">
           ${rastreo ? `<a href="${rastreo.url}" target="_blank" rel="noopener noreferrer" class="bg-[#FAF8F5] hover:border-[#141413] text-[#141413] border border-[#E8E3DC] px-2.5 py-1 rounded-full text-[10px] font-medium transition-colors">${rastreo.label}</a>` : ''}
           <a href="https://wa.me/${NUMERO_WHATSAPP}?text=${encodeURIComponent(msgWa)}" target="_blank" rel="noopener noreferrer" class="bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] px-2.5 py-1 rounded-full text-[10px] font-medium flex items-center gap-1 transition-colors">
-            <i class="fa-brands fa-whatsapp text-xs"></i> Ayuda
+            <i class="fa-brands fa-whatsapp text-xs"></i> ${saldoNum > 0.009 ? 'Abonar' : 'Ayuda'}
           </a>
         </div>
       </div>
@@ -3597,10 +3794,8 @@ function aplicarTemaTemporada() {
 
 // ======================== SERVICE WORKER E INICIALIZACIÓN ========================
 
-if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(err => console.warn('SW:', err));
-  });
+if ('serviceWorker' in navigator && !window.__mavikoSwPromise) {
+  navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(err => console.warn('SW:', err));
 }
 
 document.addEventListener('DOMContentLoaded', () => {

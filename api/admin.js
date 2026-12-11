@@ -28,7 +28,9 @@ const ALLOWED_ADMIN_ACTIONS = new Set([
   'refund_order',
   'adjust_points',
   'manage_coupon',
-  'verify_account_email'
+  'verify_account_email',
+  'create_direct_sale',
+  'register_installment'
 ]);
 
 function createHandler(deps = {}) {
@@ -173,6 +175,59 @@ function createHandler(deps = {}) {
       payload.telefono_normalizado = telefonoNorm;
       payload.email = sanitizeForSheet(email, 150);
       payload.verified = body?.verified !== false;
+    } else if (action === 'create_direct_sale') {
+      const cliente = sanitizeForSheet(body?.cliente || '', 100);
+      if (cliente.length < 2) {
+        return sendJson(res, 400, 'validation_error', 'Ingresa el nombre del cliente (mínimo 2 caracteres).');
+      }
+      const rawTel = String(body?.telefono || '').trim();
+      const telNorm = rawTel ? normalizePhone(rawTel) : '';
+      if (rawTel && !telNorm) {
+        return sendJson(res, 400, 'validation_error', 'Teléfono del cliente inválido.');
+      }
+      if (!Array.isArray(body?.items) || body.items.length === 0 || body.items.length > 30) {
+        return sendJson(res, 400, 'validation_error', 'La venta directa debe incluir entre 1 y 30 artículos.');
+      }
+      payload.cliente = cliente;
+      payload.telefono = telNorm;
+      payload.items = body.items.map((it) => ({
+        id: cleanText(it?.id || '', 60),
+        nombre: sanitizeForSheet(it?.nombre || '', 120),
+        talla: sanitizeForSheet(it?.talla || '', 40),
+        cantidad: Number(it?.cantidad || 0),
+        precio_usd: Number(it?.precio_usd || 0),
+        descontar_stock: it?.descontar_stock !== false
+      }));
+      payload.descuento_usd = Number(body?.descuento_usd || 0);
+      payload.envio_usd = Number(body?.envio_usd || 0);
+      payload.tasa_bcv = Number(body?.tasa_bcv || 0);
+      payload.monto_bs = Number(body?.monto_bs || 0);
+      payload.abono_inicial_usd = Number(body?.abono_inicial_usd || 0);
+      payload.metodo_pago = sanitizeForSheet(body?.metodo_pago || 'Efectivo / Divisas', 50);
+      payload.referencia = sanitizeForSheet(body?.referencia || '', 60);
+      payload.agencia_envio = sanitizeForSheet(body?.agencia_envio || 'Retiro en Tienda', 60);
+      payload.direccion = sanitizeForSheet(body?.direccion || 'Retiro en Tienda', 220);
+      payload.vendedor = sanitizeForSheet(body?.vendedor || 'VENTA_DIRECTA', 60);
+      payload.fecha_limite = cleanText(body?.fecha_limite || '', 20);
+      payload.nota = sanitizeForSheet(body?.nota || '', 200);
+    } else if (action === 'register_installment') {
+      const codigoPedido = cleanText(body?.codigo_pedido, 64).toUpperCase();
+      if (!isValidOrderCode(codigoPedido)) {
+        return sendJson(res, 400, 'validation_error', 'Código de pedido inválido.');
+      }
+      const montoUSD = Number(body?.monto_usd || 0);
+      const montoBS = Number(body?.monto_bs || 0);
+      const tasaBCV = Number(body?.tasa_bcv || 0);
+      if (!(montoUSD > 0) && !(montoBS > 0 && tasaBCV > 0)) {
+        return sendJson(res, 400, 'validation_error', 'Indica un monto de abono válido en USD (o Bs + tasa BCV).');
+      }
+      payload.codigo_pedido = codigoPedido;
+      payload.monto_usd = montoUSD;
+      payload.monto_bs = montoBS;
+      payload.tasa_bcv = tasaBCV;
+      payload.metodo_pago = sanitizeForSheet(body?.metodo_pago || 'Pago Móvil', 50);
+      payload.referencia = sanitizeForSheet(body?.referencia || '', 60);
+      payload.nota = sanitizeForSheet(body?.nota || '', 200);
     }
 
     try {

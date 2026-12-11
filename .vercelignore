@@ -2,6 +2,9 @@
 apps-script/
 tests/
 kit-redes/
+kit-empaques/
+kit-vestuario/
+kit-lujo-vip/
 tailwind.config.js
 tailwind.input.css
 .env.example
