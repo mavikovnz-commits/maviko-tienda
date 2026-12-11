@@ -2367,11 +2367,14 @@ function formatYmdMaybe(val) {
 
 // ======================== VENTAS DIRECTAS Y ABONOS (ABONOS_PAGOS) ========================
 
+var MAVIKO_RECEIPTS_FOLDER_NAME = 'MAVIKO_Recibos';
+
 function ensureRegistroVentasAbonoColumns(sheetVentas) {
   var hm = getHeaderMap(sheetVentas);
   var colAbonado = findColIndex(hm, ['abonado_usd', 'total_abonado_usd', 'abonado'], -1);
   var colSaldo = findColIndex(hm, ['saldo_pendiente_usd', 'saldo_pendiente', 'saldo'], -1);
   var colFechaLim = findColIndex(hm, ['fecha_limite', 'fecha_vencimiento_pago', 'limite_pago'], -1);
+  var colReciboPdf = findColIndex(hm, ['recibo_pdf', 'comprobante_pdf', 'factura_pdf', 'pdf_url'], -1);
 
   var nextCol = Math.max(17, sheetVentas.getLastColumn());
   if (colAbonado === -1) {
@@ -2389,10 +2392,16 @@ function ensureRegistroVentasAbonoColumns(sheetVentas) {
     colFechaLim = nextCol;
     nextCol++;
   }
+  if (colReciboPdf === -1) {
+    sheetVentas.getRange(1, nextCol + 1).setValue('Recibo_PDF');
+    colReciboPdf = nextCol;
+    nextCol++;
+  }
   return {
     colAbonado: colAbonado,
     colSaldo: colSaldo,
-    colFechaLimite: colFechaLim
+    colFechaLimite: colFechaLim,
+    colReciboPdf: colReciboPdf
   };
 }
 
@@ -2503,10 +2512,13 @@ function findAllOrderRowsAcrossSheets(ss, codigoPedido) {
     var hmV = getHeaderMap(sheetV);
     var numColsV = Math.max(hmV.count, 16);
     var colCodV = findColIndex(hmV, ['id_venta', 'codigo_pedido', 'codigo', 'id'], 0);
+    var colFechaV = findColIndex(hmV, ['fecha', 'fecha_hora'], 1);
     var colCliV = findColIndex(hmV, ['cliente', 'nombre'], 2);
     var colTelV = findColIndex(hmV, ['telefono', 'whatsapp', 'tel'], 3);
     var colMetV = findColIndex(hmV, ['metodo_pago', 'metodo', 'pago'], 4);
     var colRefV = findColIndex(hmV, ['referencia', 'ref', 'referencia_pago'], 5);
+    var colAgV = findColIndex(hmV, ['agencia_envio', 'agencia', 'envio'], 6);
+    var colDirV = findColIndex(hmV, ['direccion', 'destino'], 7);
     var colTotV = findColIndex(hmV, ['total_usd', 'total', 'monto_usd'], 8);
     var colTotBsV = findColIndex(hmV, ['total_bs', 'monto_bs', 'bs'], 9);
     var colTasaV = findColIndex(hmV, ['tasa_bcv', 'tasa'], 10);
@@ -2514,9 +2526,11 @@ function findAllOrderRowsAcrossSheets(ss, codigoPedido) {
     var colEstV = findColIndex(hmV, ['estado', 'estatus', 'status'], 12);
     var colGuiV = findColIndex(hmV, ['guia', 'numero_guia', 'tracking'], 13);
     var colPtsV = findColIndex(hmV, ['puntos', 'puntos_ganados'], 14);
+    var colVendV = findColIndex(hmV, ['vendedor', 'vendedor_id', 'canal'], 15);
     var colAbonV = findColIndex(hmV, ['abonado_usd', 'total_abonado_usd', 'abonado'], -1);
     var colSaldV = findColIndex(hmV, ['saldo_pendiente_usd', 'saldo_pendiente', 'saldo'], -1);
     var colLimV = findColIndex(hmV, ['fecha_limite', 'fecha_vencimiento_pago', 'limite_pago'], -1);
+    var colPdfV = findColIndex(hmV, ['recibo_pdf', 'comprobante_pdf', 'factura_pdf', 'pdf_url'], -1);
 
     var rowsV = sheetV.getRange(2, 1, sheetV.getLastRow() - 1, numColsV).getValues();
     for (var i = 0; i < rowsV.length; i++) {
@@ -2527,15 +2541,23 @@ function findAllOrderRowsAcrossSheets(ss, codigoPedido) {
           sheet: sheetV,
           sheetName: SHEETS.VENTAS,
           rowNumber: i + 2,
+          fecha: String(rowsV[i][colFechaV] || ''),
           cliente: String(rowsV[i][colCliV] || ''),
           telefono: String(rowsV[i][colTelV] || ''),
+          metodoPago: String(rowsV[i][colMetV] || ''),
+          agencia: String(rowsV[i][colAgV] || ''),
+          direccion: String(rowsV[i][colDirV] || ''),
+          vendedor: colVendV < rowsV[i].length ? String(rowsV[i][colVendV] || '') : '',
           productos: String(rowsV[i][colProdV] || ''),
           referencia: String(rowsV[i][colRefV] || ''),
           totalUSD: parseMoney(rowsV[i][colTotV]),
+          totalBS: roundMoney2(parseMoney(rowsV[i][colTotBsV])),
           tasaBCV: roundMoney2(parseMoney(rowsV[i][colTasaV])),
+          puntos: Math.max(0, parseInt(rowsV[i][colPtsV] || 0, 10) || 0),
           abonadoUSD: rawAbon !== '' && rawAbon !== null ? roundMoney2(parseMoney(rawAbon)) : null,
           saldoPendienteUSD: rawSald !== '' && rawSald !== null ? roundMoney2(parseMoney(rawSald)) : null,
           fechaLimite: colLimV !== -1 && colLimV < rowsV[i].length ? formatYmdMaybe(rowsV[i][colLimV]) : '',
+          reciboPdfUrl: colPdfV !== -1 && colPdfV < rowsV[i].length ? String(rowsV[i][colPdfV] || '').trim() : '',
           estado: String(rowsV[i][colEstV] || 'Pendiente de pago').trim(),
           colTotal: colTotV,
           colTotalBS: colTotBsV,
@@ -2548,7 +2570,8 @@ function findAllOrderRowsAcrossSheets(ss, codigoPedido) {
           colPuntos: colPtsV,
           colAbonado: colAbonV,
           colSaldo: colSaldV,
-          colFechaLimite: colLimV
+          colFechaLimite: colLimV,
+          colReciboPdf: colPdfV
         });
       }
     }
@@ -2797,6 +2820,17 @@ function _confirmPaymentUnlocked(ss, p) {
   _confirmInventoryReservationUnlocked(ss, codigo);
   SpreadsheetApp.flush();
 
+  // Generar y archivar automáticamente el Recibo / Nota de Entrega en PDF en Google Drive (sin bloquear la confirmación si Drive no está disponible)
+  var reciboPdfUrl = '';
+  try {
+    var pdfRes = _generateAndSaveReceiptPdfUnlocked(ss, codigo, { operador: operador, saveToDrive: true });
+    if (pdfRes && pdfRes.ok && pdfRes.pdfUrl) {
+      reciboPdfUrl = pdfRes.pdfUrl;
+    }
+  } catch (pdfErr) {
+    Logger.log('Auto-receipt PDF warning for ' + codigo + ': ' + pdfErr.message);
+  }
+
   recordAudit(
     ss,
     'ADMIN_CONFIRM_PAYMENT',
@@ -2805,6 +2839,7 @@ function _confirmPaymentUnlocked(ss, p) {
     estadoAnterior +
       ' -> Pago confirmado | Puntos acreditados: ' +
       (credited ? puntosCalculados : 0) +
+      (reciboPdfUrl ? ' | Recibo PDF archivado' : '') +
       (motivo ? ' | Motivo: ' + motivo : '')
   );
 
@@ -2813,7 +2848,8 @@ function _confirmPaymentUnlocked(ss, p) {
     estado_anterior: estadoAnterior,
     estado: 'Pago confirmado',
     puntosAcreditados: credited ? puntosCalculados : 0,
-    yaEstabaAcreditado: !credited && puntosCalculados > 0
+    yaEstabaAcreditado: !credited && puntosCalculados > 0,
+    reciboPdfUrl: reciboPdfUrl
   });
 }
 
@@ -3017,9 +3053,10 @@ function _createDirectSaleUnlocked(ss, p) {
     ]);
   }
 
-  // 4. Si se pagó 100% al instante, confirmar pago, consolidar stock y acreditar puntos VIP
+  // 4. Si se pagó 100% al instante, confirmar pago, consolidar stock, acreditar puntos VIP y archivar recibo PDF
   var puntosAcreditados = 0;
   var estadoFinal = estadoInicial;
+  var reciboPdfUrl = '';
   if (pagadoCompleto) {
     var confRes = JSON.parse(
       _confirmPaymentUnlocked(ss, {
@@ -3032,6 +3069,7 @@ function _createDirectSaleUnlocked(ss, p) {
     );
     estadoFinal = 'Pago confirmado';
     puntosAcreditados = Number((confRes.data && confRes.data.puntosAcreditados) || 0);
+    reciboPdfUrl = String((confRes.data && confRes.data.reciboPdfUrl) || '');
   } else {
     SpreadsheetApp.flush();
   }
@@ -3069,7 +3107,8 @@ function _createDirectSaleUnlocked(ss, p) {
     estado: estadoFinal,
     pagadoCompleto: pagadoCompleto,
     stockReservado: stockReservado,
-    puntosAcreditados: puntosAcreditados
+    puntosAcreditados: puntosAcreditados,
+    reciboPdfUrl: reciboPdfUrl
   });
 }
 
@@ -3196,9 +3235,10 @@ function _registerInstallmentUnlocked(ss, p) {
     }
   }
 
-  // 3. Si el saldo llegó a 0, confirmar el pago y acreditar puntos VIP automáticamente
+  // 3. Si el saldo llegó a 0, confirmar el pago, acreditar puntos VIP y archivar recibo PDF automáticamente
   var puntosAcreditados = 0;
   var estadoFinal = 'Pago parcial';
+  var reciboPdfUrl = '';
   if (pagadoCompleto) {
     var confRes = JSON.parse(
       _confirmPaymentUnlocked(ss, {
@@ -3210,6 +3250,7 @@ function _registerInstallmentUnlocked(ss, p) {
     );
     estadoFinal = 'Pago confirmado';
     puntosAcreditados = Number((confRes.data && confRes.data.puntosAcreditados) || 0);
+    reciboPdfUrl = String((confRes.data && confRes.data.reciboPdfUrl) || '');
   } else {
     SpreadsheetApp.flush();
   }
@@ -3254,9 +3295,335 @@ function _registerInstallmentUnlocked(ss, p) {
       saldoPendienteUSD: nuevoSaldoUSD,
       estado: estadoFinal,
       pagadoCompleto: pagadoCompleto,
-      puntosAcreditados: puntosAcreditados
+      puntosAcreditados: puntosAcreditados,
+      reciboPdfUrl: reciboPdfUrl
     }
   );
+}
+
+// ======================== COMPROBANTE / NOTA DE ENTREGA (PDF EN DRIVE + IMPRIMIBLE) ========================
+
+function escapeHtmlReceipt(str) {
+  return String(str === null || str === undefined ? '' : str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function parseProductosForReceipt(productosStr) {
+  var raw = String(productosStr || '').trim();
+  if (!raw) return [];
+  var parts = raw.split(/\s*\|\s*/);
+  var items = [];
+  for (var i = 0; i < parts.length; i++) {
+    var seg = String(parts[i] || '').trim();
+    if (!seg) continue;
+    // Formato estándar: "2x Nike Air Force 1 (Talla: 40) [$85.00]"
+    var m = seg.match(/^(\d+)\s*x\s*(.+?)(?:\s*\[\$([0-9.,]+)\])?$/i);
+    if (m) {
+      var qty = parseInt(m[1], 10) || 1;
+      var desc = String(m[2] || '').trim();
+      var unit = m[3] ? roundMoney2(parseMoney(m[3])) : null;
+      items.push({
+        cantidad: qty,
+        descripcion: desc,
+        precioUnitUSD: unit,
+        subtotalUSD: unit !== null ? roundMoney2(unit * qty) : null
+      });
+    } else {
+      items.push({ cantidad: 1, descripcion: seg, precioUnitUSD: null, subtotalUSD: null });
+    }
+  }
+  return items;
+}
+
+function buildReceiptHtml(data) {
+  var pagado = Boolean(data.pagadoCompleto);
+  var badgeBg = pagado ? '#141413' : '#B8532A';
+  var badgeTxt = pagado ? 'PAGADO 100%' : 'PAGO PARCIAL · SALDO PENDIENTE';
+  var items = parseProductosForReceipt(data.productos);
+  var itemRowsHtml = '';
+  if (items.length > 0) {
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i];
+      itemRowsHtml +=
+        '<tr>' +
+        '<td style="padding:9px 10px;border-bottom:1px solid #EDE8E1;text-align:center;font-weight:600">' +
+        it.cantidad +
+        '</td>' +
+        '<td style="padding:9px 10px;border-bottom:1px solid #EDE8E1">' +
+        escapeHtmlReceipt(it.descripcion) +
+        '</td>' +
+        '<td style="padding:9px 10px;border-bottom:1px solid #EDE8E1;text-align:right">' +
+        (it.precioUnitUSD !== null ? '$' + it.precioUnitUSD.toFixed(2) : '—') +
+        '</td>' +
+        '<td style="padding:9px 10px;border-bottom:1px solid #EDE8E1;text-align:right;font-weight:600">' +
+        (it.subtotalUSD !== null ? '$' + it.subtotalUSD.toFixed(2) : '—') +
+        '</td>' +
+        '</tr>';
+    }
+  } else {
+    itemRowsHtml =
+      '<tr><td colspan="4" style="padding:10px;border-bottom:1px solid #EDE8E1">' +
+      escapeHtmlReceipt(data.productos || 'Compra MAVIKO') +
+      '</td></tr>';
+  }
+
+  var abonos = Array.isArray(data.historial) ? data.historial : [];
+  var pagosRowsHtml = '';
+  if (abonos.length > 0) {
+    for (var j = 0; j < abonos.length; j++) {
+      var ab = abonos[j];
+      var bsInfo =
+        Number(ab.montoBS || 0) > 0
+          ? ' (' + Number(ab.montoBS).toFixed(2) + ' Bs' + (Number(ab.tasaBCV || 0) > 0 ? ' @ ' + Number(ab.tasaBCV).toFixed(2) : '') + ')'
+          : '';
+      pagosRowsHtml +=
+        '<tr>' +
+        '<td style="padding:7px 9px;border-bottom:1px solid #EDE8E1;font-size:11px">' +
+        escapeHtmlReceipt(ab.fecha || '') +
+        '</td>' +
+        '<td style="padding:7px 9px;border-bottom:1px solid #EDE8E1;font-size:11px">' +
+        escapeHtmlReceipt(ab.metodoPago || '') +
+        escapeHtmlReceipt(bsInfo) +
+        '</td>' +
+        '<td style="padding:7px 9px;border-bottom:1px solid #EDE8E1;font-size:11px;font-family:monospace">' +
+        escapeHtmlReceipt(ab.referencia || '—') +
+        '</td>' +
+        '<td style="padding:7px 9px;border-bottom:1px solid #EDE8E1;font-size:11px;text-align:right;font-weight:600">$' +
+        Number(ab.montoUSD || 0).toFixed(2) +
+        '</td>' +
+        '</tr>';
+    }
+  } else if (pagado) {
+    pagosRowsHtml =
+      '<tr>' +
+      '<td style="padding:7px 9px;border-bottom:1px solid #EDE8E1;font-size:11px">' +
+      escapeHtmlReceipt(data.fechaEmision || data.fecha || '') +
+      '</td>' +
+      '<td style="padding:7px 9px;border-bottom:1px solid #EDE8E1;font-size:11px">' +
+      escapeHtmlReceipt(data.metodoPago || 'Pago verificado') +
+      '</td>' +
+      '<td style="padding:7px 9px;border-bottom:1px solid #EDE8E1;font-size:11px;font-family:monospace">' +
+      escapeHtmlReceipt(data.referencia || '—') +
+      '</td>' +
+      '<td style="padding:7px 9px;border-bottom:1px solid #EDE8E1;font-size:11px;text-align:right;font-weight:600">$' +
+      Number(data.totalUSD || 0).toFixed(2) +
+      '</td>' +
+      '</tr>';
+  }
+
+  return [
+    '<!DOCTYPE html><html><head><meta charset="utf-8">',
+    '<style>',
+    'body{font-family:Helvetica,Arial,sans-serif;color:#141413;background:#FFFFFF;margin:0;padding:28px 32px;font-size:12px;line-height:1.45}',
+    '.wrap{max-width:700px;margin:0 auto;border:1px solid #E8E3DC;border-radius:14px;overflow:hidden}',
+    '.hdr{background:#141413;color:#FAF8F5;padding:22px 26px;display:flex;justify-content:space-between;align-items:center}',
+    '.brand{font-size:24px;letter-spacing:0.18em;font-weight:700;margin:0}',
+    '.brand-sub{font-size:10px;letter-spacing:0.12em;color:#E2B097;text-transform:uppercase;margin-top:4px}',
+    '.body{padding:22px 26px}',
+    '.pill{display:inline-block;padding:5px 12px;border-radius:999px;font-size:10px;font-weight:700;letter-spacing:0.06em;color:#FAF8F5;background:' +
+      badgeBg +
+      '}',
+    '.meta{width:100%;border-collapse:collapse;margin-bottom:18px;background:#FAF8F5;border:1px solid #E8E3DC;border-radius:10px}',
+    '.meta td{padding:8px 12px;font-size:11.5px;vertical-align:top}',
+    '.sec-title{font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#B8532A;margin:16px 0 8px}',
+    'table.grid{width:100%;border-collapse:collapse;border:1px solid #E8E3DC}',
+    'table.grid th{background:#F2EFE9;color:#141413;font-size:10.5px;text-transform:uppercase;letter-spacing:0.05em;padding:8px 10px;text-align:left;border-bottom:1px solid #E8E3DC}',
+    '.totals{width:280px;margin-left:auto;margin-top:14px;border-collapse:collapse}',
+    '.totals td{padding:5px 8px;font-size:12px}',
+    '.totals .grand td{border-top:2px solid #141413;padding-top:8px;font-size:14px;font-weight:700}',
+    '.ftr{background:#FAF8F5;border-top:1px solid #E8E3DC;padding:14px 26px;font-size:10.5px;color:#6B665E;text-align:center}',
+    '</style></head><body>',
+    '<div class="wrap">',
+    '  <div class="hdr">',
+    '    <div><div class="brand">MAVIKO</div><div class="brand-sub">Comprobante de Compra · Nota de Entrega</div></div>',
+    '    <div style="text-align:right"><div style="font-family:monospace;font-size:13px;font-weight:700">' +
+      escapeHtmlReceipt(data.codigo) +
+      '</div><div style="font-size:10.5px;color:#E2B097;margin-top:3px">Emitido: ' +
+      escapeHtmlReceipt(data.fechaEmision) +
+      '</div></div>',
+    '  </div>',
+    '  <div class="body">',
+    '    <div style="margin-bottom:14px;display:flex;justify-content:space-between;align-items:center">',
+    '      <span class="pill">' + badgeTxt + '</span>',
+    '      <span style="font-size:11px;color:#6B665E">Estado: <strong>' + escapeHtmlReceipt(data.estado) + '</strong></span>',
+    '    </div>',
+    '    <table class="meta"><tr>',
+    '      <td style="width:50%"><strong>Cliente:</strong> ' +
+      escapeHtmlReceipt(data.cliente) +
+      '<br><strong>WhatsApp:</strong> ' +
+      escapeHtmlReceipt(data.telefono || 'No registrado') +
+      '<br><strong>Fecha compra:</strong> ' +
+      escapeHtmlReceipt(data.fecha || data.fechaEmision) +
+      '</td>',
+    '      <td style="width:50%"><strong>Entrega:</strong> ' +
+      escapeHtmlReceipt(data.agencia || 'Retiro en Tienda') +
+      '<br><strong>Dirección:</strong> ' +
+      escapeHtmlReceipt(data.direccion || 'Retiro en Tienda') +
+      (data.fechaLimite ? '<br><strong>Fecha límite:</strong> ' + escapeHtmlReceipt(data.fechaLimite) : '') +
+      '</td>',
+    '    </tr></table>',
+    '    <div class="sec-title">Detalle de Productos</div>',
+    '    <table class="grid"><thead><tr><th style="width:45px;text-align:center">Cant.</th><th>Artículo / Talla</th><th style="width:90px;text-align:right">Precio Unit.</th><th style="width:95px;text-align:right">Subtotal</th></tr></thead><tbody>' +
+      itemRowsHtml +
+      '</tbody></table>',
+    pagosRowsHtml
+      ? '    <div class="sec-title">Historial de Pagos y Abonos</div><table class="grid"><thead><tr><th>Fecha</th><th>Método</th><th>Referencia</th><th style="text-align:right">Monto USD</th></tr></thead><tbody>' +
+        pagosRowsHtml +
+        '</tbody></table>'
+      : '',
+    '    <table class="totals">',
+    '      <tr><td style="color:#6B665E">Total Compra:</td><td style="text-align:right;font-weight:600">$' +
+      Number(data.totalUSD || 0).toFixed(2) +
+      ' USD</td></tr>',
+    '      <tr><td style="color:#166534">Total Abonado:</td><td style="text-align:right;font-weight:600;color:#166534">$' +
+      Number(data.abonadoUSD || 0).toFixed(2) +
+      ' USD</td></tr>',
+    '      <tr class="grand"><td>Saldo Pendiente:</td><td style="text-align:right;color:' +
+      (Number(data.saldoPendienteUSD || 0) > 0.009 ? '#B8532A' : '#141413') +
+      '">$' +
+      Number(data.saldoPendienteUSD || 0).toFixed(2) +
+      ' USD</td></tr>',
+    Number(data.puntos || 0) > 0
+      ? '      <tr><td colspan="2" style="text-align:right;font-size:11px;color:#B8532A;padding-top:6px">★ MAVIKO Club: +' +
+        Number(data.puntos) +
+        ' puntos acreditados</td></tr>'
+      : '',
+    '    </table>',
+    '  </div>',
+    '  <div class="ftr">Comprobante comercial / Nota de entrega emitida por MAVIKO para control y respaldo de tu compra.<br>Este documento no sustituye una factura fiscal. ¡Gracias por elegir MAVIKO!</div>',
+    '</div></body></html>'
+  ].join('\n');
+}
+
+function getOrCreateReceiptsFolder() {
+  if (typeof DriveApp === 'undefined') return null;
+  var folders = DriveApp.getFoldersByName(MAVIKO_RECEIPTS_FOLDER_NAME);
+  if (folders.hasNext()) {
+    return folders.next();
+  }
+  return DriveApp.createFolder(MAVIKO_RECEIPTS_FOLDER_NAME);
+}
+
+function _buildReceiptDataForOrder(ss, codigoPedido) {
+  var codigo = String(codigoPedido || '').trim().toUpperCase();
+  var matches = findAllOrderRowsAcrossSheets(ss, codigo);
+  if (matches.length === 0) return null;
+
+  var primary = matches[0];
+  var bal = _computeOrderPaidAndBalance(ss, codigo, matches);
+  var esConfirmado =
+    primary.estado === 'Pago confirmado' ||
+    primary.estado === 'En preparación' ||
+    primary.estado === 'Enviado' ||
+    primary.estado === 'Entregado';
+
+  var abonadoFinal = esConfirmado ? bal.totalUSD : bal.abonadoUSD;
+  var saldoFinal = esConfirmado ? 0 : bal.saldoPendienteUSD;
+  var puntosFinal = esConfirmado ? Math.max(Number(primary.puntos || 0), Math.floor(bal.totalUSD)) : 0;
+
+  return {
+    matches: matches,
+    primary: primary,
+    codigo: codigo,
+    fecha: primary.fecha || '',
+    fechaEmision: nowCaracasDisplay(),
+    cliente: primary.cliente || 'Cliente MAVIKO',
+    telefono: primary.telefono || '',
+    metodoPago: primary.metodoPago || '',
+    referencia: primary.referencia || '',
+    agencia: primary.agencia || 'Retiro en Tienda',
+    direccion: primary.direccion || 'Retiro en Tienda',
+    vendedor: primary.vendedor || '',
+    productos: primary.productos || '',
+    estado: primary.estado,
+    fechaLimite: primary.fechaLimite || '',
+    totalUSD: bal.totalUSD,
+    abonadoUSD: abonadoFinal,
+    saldoPendienteUSD: saldoFinal,
+    pagadoCompleto: esConfirmado || saldoFinal <= 0.009,
+    puntos: puntosFinal,
+    historial: bal.abInfo.historial,
+    reciboPdfUrl: primary.reciboPdfUrl || ''
+  };
+}
+
+function _generateAndSaveReceiptPdfUnlocked(ss, codigoPedido, opts) {
+  var options = opts || {};
+  var data = _buildReceiptDataForOrder(ss, codigoPedido);
+  if (!data) {
+    return { ok: false, message: 'Pedido no encontrado: ' + codigoPedido };
+  }
+
+  var html = buildReceiptHtml(data);
+  var pdfUrl = data.reciboPdfUrl || '';
+  var fileName =
+    'MAVIKO_Recibo_' +
+    data.codigo.replace(/[^A-Za-z0-9\-_]/g, '') +
+    '_' +
+    String(data.cliente || 'Cliente')
+      .replace(/[^A-Za-z0-9]+/g, '_')
+      .slice(0, 28) +
+    '.pdf';
+
+  if (options.saveToDrive !== false && typeof DriveApp !== 'undefined' && typeof Utilities !== 'undefined' && typeof Utilities.newBlob === 'function') {
+    var folder = getOrCreateReceiptsFolder();
+    if (folder) {
+      var blob = Utilities.newBlob(html, 'text/html', fileName.replace(/\.pdf$/i, '.html')).getAs('application/pdf');
+      blob.setName(fileName);
+      var file = folder.createFile(blob);
+      pdfUrl = file.getUrl();
+
+      // Guardar link del PDF en la columna Recibo_PDF (al final de Registro_Ventas, sin mover A..Q)
+      for (var i = 0; i < data.matches.length; i++) {
+        var m = data.matches[i];
+        if (m.sheetName === SHEETS.VENTAS) {
+          var cols = ensureRegistroVentasAbonoColumns(m.sheet);
+          m.sheet.getRange(m.rowNumber, cols.colReciboPdf + 1).setValue(pdfUrl);
+        }
+      }
+      SpreadsheetApp.flush();
+      recordAudit(
+        ss,
+        'RECEIPT_PDF_ARCHIVED',
+        data.codigo,
+        String(options.operador || 'SHEETS_ADMIN'),
+        'Archivo: ' + fileName + ' | Carpeta: ' + MAVIKO_RECEIPTS_FOLDER_NAME
+      );
+    }
+  }
+
+  return {
+    ok: true,
+    codigo: data.codigo,
+    cliente: data.cliente,
+    estado: data.estado,
+    pagadoCompleto: data.pagadoCompleto,
+    fileName: fileName,
+    pdfUrl: pdfUrl,
+    html: html,
+    data: data
+  };
+}
+
+function handleAdminGenerateReceipt(p) {
+  return withScriptLock(function () {
+    var res = _generateAndSaveReceiptPdfUnlocked(getSpreadsheet(), p.codigo_pedido, {
+      operador: p.operador || 'ADMIN',
+      saveToDrive: p.save_to_drive !== false
+    });
+    if (!res.ok) {
+      return jsonOut('not_found', res.message || 'Pedido no encontrado.');
+    }
+    return jsonOut('success', 'Comprobante PDF generado correctamente.', {
+      codigo_pedido: res.codigo,
+      fileName: res.fileName,
+      pdfUrl: res.pdfUrl
+    });
+  });
 }
 
 function _addItemsToOpenOrderUnlocked(ss, p) {
@@ -3830,6 +4197,7 @@ function onOpen() {
       .addItem('Agregar producto(s) a venta abierta seleccionada', 'mavikoAbrirModalAgregarProductos')
       .addItem('Registrar Abono a fila seleccionada', 'mavikoAbrirModalRegistrarAbono')
       .addItem('Ver Estado de Cuenta / Abonos de fila', 'mavikoVerEstadoCuentaFila')
+      .addItem('Generar / Ver Recibo PDF de fila seleccionada', 'mavikoAbrirModalReciboFila')
       .addSeparator()
       .addItem('Confirmar pago de fila seleccionada (+Puntos)', 'mavikoConfirmarPagoFilaSeleccionada')
       .addItem('Cancelar pedido de fila seleccionada (-Puntos / +Stock)', 'mavikoCancelarFilaSeleccionada')
@@ -3861,7 +4229,7 @@ function mavikoInicializarHojasAuxiliares() {
   ]);
   getOrCreateAuxSheet(ss, SHEETS.AUDIT, ['Fecha_ISO', 'Accion', 'Entidad_ID', 'Operador', 'Detalle']);
   SpreadsheetApp.getUi().alert(
-    'Hojas auxiliares v2.3 verificadas/creadas (incluyendo Abonos_Pagos y columnas Abonado_USD / Saldo_Pendiente_USD / Fecha_Limite en Registro_Ventas) sin alterar tus columnas A-Q.'
+    'Hojas auxiliares v2.3 verificadas/creadas (incluyendo Abonos_Pagos y columnas Abonado_USD / Saldo_Pendiente_USD / Fecha_Limite / Recibo_PDF en Registro_Ventas) sin alterar tus columnas A-Q.'
   );
 }
 
@@ -4525,6 +4893,7 @@ function mavikoAbrirModalVentaDirecta() {
     '    ok.innerHTML = "<strong>✓ Venta registrada: "+esc(d.codigo_pedido)+"</strong><br>"',
     '      + "Estado: <strong>"+esc(d.estado)+"</strong> · Total: $"+Number(d.totalUSD).toFixed(2)+" · Abonado: $"+Number(d.abonadoUSD).toFixed(2)+" · Saldo: <strong>$"+Number(d.saldoPendienteUSD).toFixed(2)+" USD</strong>"',
     '      + (d.puntosAcreditados>0 ? "<br>Puntos VIP acreditados: +"+d.puntosAcreditados+" pts" : "")',
+    '      + (d.reciboPdfUrl ? "<br>Recibo PDF archivado en Drive: <a href=\\""+esc(d.reciboPdfUrl)+"\\" target=\\"_blank\\" style=\\"color:#166534;font-weight:700\\">Abrir PDF en MAVIKO_Recibos ↗</a>" : "")',
     '      + "<br><label style=\\"margin-top:8px\\">Comprobante listo para WhatsApp:</label><textarea id=\\"waTxt\\" class=\\"wa\\">"+esc(wa)+"</textarea>"',
     '      + "<div class=\\"row-end\\"><button class=\\"btn btn-soft\\" onclick=\\"copyWa()\\">Copiar comprobante</button><button class=\\"btn btn-dark\\" onclick=\\"google.script.host.close()\\">Cerrar</button></div>";',
     '    ok.style.display="block";',
@@ -4658,6 +5027,7 @@ function mavikoAbrirModalRegistrarAbono() {
     '    ok.innerHTML = "<strong>✓ "+esc(res.message)+"</strong><br>"',
     '      + "Recibo: <code>"+esc(d.id_abono)+"</code> · Nuevo saldo: <strong>$"+Number(d.saldoPendienteUSD).toFixed(2)+" USD</strong>"',
     '      + (d.puntosAcreditados>0 ? "<br>Puntos VIP acreditados automáticamente: +"+d.puntosAcreditados+" pts" : "")',
+    '      + (d.reciboPdfUrl ? "<br>Recibo PDF archivado en Drive: <a href=\\""+esc(d.reciboPdfUrl)+"\\" target=\\"_blank\\" style=\\"color:#166534;font-weight:700\\">Abrir Recibo PDF en MAVIKO_Recibos ↗</a>" : "")',
     '      + "<br><label style=\\"margin-top:8px\\">Comprobante listo para WhatsApp:</label><textarea id=\\"waTxt\\" class=\\"wa\\">"+esc(wa)+"</textarea>"',
     '      + "<div class=\\"row-end\\"><button class=\\"btn btn-soft\\" onclick=\\"copyWa()\\">Copiar comprobante</button><button class=\\"btn btn-dark\\" onclick=\\"google.script.host.close()\\">Cerrar</button></div>";',
     '    ok.style.display="block";',
@@ -4754,5 +5124,89 @@ function mavikoVerEstadoCuentaFila() {
   SpreadsheetApp.getUi().showModalDialog(
     HtmlService.createHtmlOutput(html).setWidth(540).setHeight(520),
     'MAVIKO · Estado de Cuenta'
+  );
+}
+
+function mavikoUiGenerarReciboPdf(codigoPedido) {
+  var userEmail = 'SHEETS_ADMIN';
+  try {
+    userEmail = Session.getActiveUser().getEmail() || 'SHEETS_ADMIN';
+  } catch (e) {}
+  var res = handleAdminGenerateReceipt({
+    codigo_pedido: codigoPedido,
+    operador: userEmail,
+    save_to_drive: true
+  });
+  return JSON.parse(res.getContent());
+}
+
+function mavikoAbrirModalReciboFila() {
+  var ui = SpreadsheetApp.getUi();
+  var info = mavikoObtenerResumenFilaSeleccionada();
+  if (!info.ok) {
+    ui.alert(info.message);
+    return;
+  }
+
+  var ss = getSpreadsheet();
+  var built = _generateAndSaveReceiptPdfUnlocked(ss, info.codigo, { saveToDrive: false });
+  if (!built.ok) {
+    ui.alert(built.message || 'No se pudo construir el comprobante.');
+    return;
+  }
+
+  var existingUrl = built.pdfUrl || '';
+  var toolbarCss = [
+    '<style>',
+    '@media print { .no-print { display: none !important; } body { padding: 0 !important; } }',
+    '.no-print{max-width:700px;margin:0 auto 14px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;background:#FAF8F5;border:1px solid #E8E3DC;border-radius:12px;padding:10px 14px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}',
+    '.btn{padding:7px 13px;border-radius:999px;border:none;font-size:12px;font-weight:600;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:5px}',
+    '.btn-dark{background:#141413;color:#FAF8F5}.btn-accent{background:#B8532A;color:#fff}.btn-soft{background:#F2EFE9;color:#141413;border:1px solid #E8E3DC}',
+    '.msg{font-size:11.5px;color:#166534;font-weight:600}',
+    '</style>'
+  ].join('');
+
+  var toolbarHtml = [
+    '<div class="no-print">',
+    '  <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">',
+    '    <button type="button" class="btn btn-dark" onclick="window.print()">Imprimir / Guardar PDF</button>',
+    '    <button type="button" id="btnDrive" class="btn btn-accent" onclick="guardarDrive()">' +
+      (existingUrl ? 'Actualizar PDF en Drive' : 'Guardar PDF en Drive') +
+      '</button>',
+    '    <span id="driveLinkWrap">' +
+      (existingUrl
+        ? '<a href="' + escapeHtmlReceipt(existingUrl) + '" target="_blank" class="btn btn-soft">Abrir en Drive ↗</a>'
+        : '') +
+      '</span>',
+    '  </div>',
+    '  <button type="button" class="btn btn-soft" onclick="google.script.host.close()">Cerrar</button>',
+    '  <div id="statusMsg" class="msg" style="width:100%;display:none"></div>',
+    '</div>',
+    '<script>',
+    'var CODIGO_RECIBO = ' + mavikoSafeJsonForScript(info.codigo) + ';',
+    'function guardarDrive(){',
+    '  var b=document.getElementById("btnDrive"), m=document.getElementById("statusMsg");',
+    '  b.disabled=true; b.textContent="Guardando en Drive..."; m.style.display="none";',
+    '  google.script.run.withSuccessHandler(function(res){',
+    '    b.disabled=false; b.textContent="Actualizar PDF en Drive";',
+    '    if(!res || res.status!=="success"){ m.style.color="#991B1B"; m.textContent=(res&&res.message)||"No se pudo guardar en Drive."; m.style.display="block"; return; }',
+    '    var url=(res.data&&res.data.pdfUrl)||"";',
+    '    if(url){ document.getElementById("driveLinkWrap").innerHTML="<a href=\\""+url.replace(/"/g,"&quot;")+"\\" target=\\"_blank\\" class=\\"btn btn-soft\\">Abrir en Drive ↗</a>"; }',
+    '    m.style.color="#166534"; m.textContent="✓ PDF guardado en Google Drive (carpeta MAVIKO_Recibos) y enlazado en Registro_Ventas."; m.style.display="block";',
+    '  }).withFailureHandler(function(err){',
+    '    b.disabled=false; b.textContent="Guardar PDF en Drive";',
+    '    m.style.color="#991B1B"; m.textContent=(err&&err.message)||"Error guardando PDF en Drive."; m.style.display="block";',
+    '  }).mavikoUiGenerarReciboPdf(CODIGO_RECIBO);',
+    '}',
+    '</script>'
+  ].join('\n');
+
+  var modalHtml = built.html
+    .replace('</head>', toolbarCss + '</head>')
+    .replace('<body>', '<body>' + toolbarHtml);
+
+  SpreadsheetApp.getUi().showModalDialog(
+    HtmlService.createHtmlOutput(modalHtml).setWidth(760).setHeight(660),
+    'MAVIKO · Comprobante / Nota de Entrega'
   );
 }

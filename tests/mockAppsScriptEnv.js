@@ -22,6 +22,8 @@ function createMockAppsScriptRuntime(initialProperties = {}) {
   const sheets = new Map();
   const cacheStore = new Map();
   const sentEmails = [];
+  const driveFolders = new Map();
+  const driveFiles = [];
   const props = new Map(Object.entries(initialProperties));
   const writeFailureHooks = new Map();
   const sheetWriteCounts = new Map();
@@ -389,9 +391,62 @@ function createMockAppsScriptRuntime(initialProperties = {}) {
         sentEmails.push(obj);
       }
     },
+    DriveApp: {
+      getFoldersByName: (name) => {
+        const existing = driveFolders.get(name);
+        let returned = false;
+        return {
+          hasNext: () => Boolean(existing) && !returned,
+          next: () => {
+            returned = true;
+            return existing;
+          }
+        };
+      },
+      createFolder: (name) => {
+        const folderObj = {
+          name,
+          createFile: (blob) => {
+            const idx = driveFiles.length + 1;
+            const rec = {
+              id: `mock_pdf_${idx}`,
+              folder: name,
+              name: blob._name || `receipt_${idx}.pdf`,
+              mimeType: blob._mimeType || 'application/pdf',
+              sourceHtml: blob._sourceHtml || '',
+              url: `https://drive.google.com/file/d/mock_pdf_${idx}/view`
+            };
+            driveFiles.push(rec);
+            return { getUrl: () => rec.url, getName: () => rec.name };
+          }
+        };
+        driveFolders.set(name, folderObj);
+        return folderObj;
+      }
+    },
     Utilities: {
       Charset: { UTF_8: 'utf8' },
       DigestAlgorithm: { SHA_256: 'sha256' },
+      newBlob: (data, contentType, name) => ({
+        _sourceHtml: String(data || ''),
+        _mimeType: contentType || 'text/html',
+        _name: name || 'file.html',
+        setName(n) {
+          this._name = n;
+          return this;
+        },
+        getAs(targetMime) {
+          return {
+            _sourceHtml: this._sourceHtml,
+            _mimeType: targetMime,
+            _name: this._name,
+            setName(n) {
+              this._name = n;
+              return this;
+            }
+          };
+        }
+      }),
       computeHmacSha256Signature: (msg, secret) => {
         const buf = crypto.createHmac('sha256', String(secret)).update(String(msg), 'utf8').digest();
         return Array.from(buf).map((b) => (b > 127 ? b - 256 : b));
@@ -485,6 +540,7 @@ function createMockAppsScriptRuntime(initialProperties = {}) {
     sandbox,
     sheets,
     sentEmails,
+    driveFiles,
     props,
     mockFetch,
     seedVerifiedEmail,

@@ -9,7 +9,7 @@
 
 ## 1. Hojas Operativas Existentes (Posiciones Exactas Verificadas)
 
-### 1.1 `Registro_Ventas` (Columnas A–Q originales + R–T opcionales de abonos)
+### 1.1 `Registro_Ventas` (Columnas A–Q originales + R–U opcionales de abonos y recibo PDF)
 
 | Col | Índice | Campo | Tipo | Obligatorio | Descripción / Fuente |
 |---|---|---|---|---|---|
@@ -30,7 +30,7 @@
 | O | 14 | `Puntos` | Número | Sí | `0` al crear pedido o en `Pago parcial`; se actualiza al liquidar/confirmar pago vía `Points_Ledger` |
 | P | 15 | `Vendedor` | Texto | Sí | `WEB_VERIFICADA`, `VENTA_DIRECTA` o nombre del vendedor |
 | Q | 16 | `Cupon_Notas` | Texto | No | Código de cupón, descuento, envío o notas internas |
-| R–T *(nuevas al final en v2.3)* | 17–19 | `Abonado_USD`, `Saldo_Pendiente_USD`, `Fecha_Limite` | Número/Texto | Automático | Control de abonos y saldo pendiente en ventas directas (agregadas a la derecha sin tocar A–Q) |
+| R–U *(nuevas al final en v2.3)* | 17–20 | `Abonado_USD`, `Saldo_Pendiente_USD`, `Fecha_Limite`, `Recibo_PDF` | Número/Texto/URL | Automático | Control de abonos, saldo pendiente y enlace al PDF archivado en la carpeta `MAVIKO_Recibos` de Google Drive (agregadas a la derecha sin tocar A–Q) |
 
 ### 1.2 `Encargos_Web` (Columnas A–L originales + M–R opcionales)
 

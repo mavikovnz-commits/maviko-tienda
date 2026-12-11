@@ -2424,3 +2424,78 @@ test('Ventas Directas (v2.3): unificar nuevos productos a una venta abierta reca
   assert.equal(runtime.sheets.get('Catalogo_Web')._rows[3][5], 'Única:1');
   assert.equal(runtime.isLockHeld(), false);
 });
+
+test('Comprobante PDF (v2.3): al liquidar el 100% archiva automáticamente el PDF en MAVIKO_Recibos, guarda el link en Registro_Ventas (Col U) y soporta recibo manual en abonos parciales', async () => {
+  const { runtime, handlers } = buildTestSuite();
+  const adminAuth = { authorization: `Bearer ${TEST_ENV.ADMIN_API_SECRET}` };
+
+  // 1. Crear venta directa con abono parcial ($25 de $85) -> aún NO archiva PDF automático
+  const rSale = createMockRes();
+  await handlers.admin(
+    createMockReq({
+      method: 'POST',
+      headers: adminAuth,
+      body: {
+        action: 'create_direct_sale',
+        cliente: 'Camila Recibo',
+        telefono: '0424-1112233',
+        metodo_pago: 'Pago Móvil',
+        referencia: 'REF-REC1',
+        abono_inicial_usd: 25,
+        items: [{ id: 'NK-AF1-01', talla: '40', cantidad: 1, precio_usd: 85, descontar_stock: true }]
+      }
+    }),
+    rSale
+  );
+  assert.equal(rSale.statusCode, 200);
+  const codigo = rSale.json().data.codigo_pedido;
+  assert.equal(runtime.driveFiles.length, 0, 'No debe archivar PDF final automáticamente mientras haya saldo pendiente');
+
+  // 2. Emitir recibo manual mientras está en Pago parcial -> contiene estado parcial y saldo pendiente
+  const partialRes = JSON.parse(
+    runtime.sandbox.handleAdminGenerateReceipt({ codigo_pedido: codigo, operador: 'TEST_ADMIN', save_to_drive: true }).getContent()
+  );
+  assert.equal(partialRes.status, 'success');
+  assert.equal(runtime.driveFiles.length, 1);
+  assert.equal(runtime.driveFiles[0].folder, 'MAVIKO_Recibos');
+  assert.match(runtime.driveFiles[0].sourceHtml, /PAGO PARCIAL/);
+  assert.match(runtime.driveFiles[0].sourceHtml, /\$60\.00 USD/);
+
+  // 3. Liquidar los $60 restantes -> archiva automáticamente el PDF final PAGADO 100% y actualiza Col U (Recibo_PDF)
+  const rFinal = createMockRes();
+  await handlers.admin(
+    createMockReq({
+      method: 'POST',
+      headers: adminAuth,
+      body: {
+        action: 'register_installment',
+        codigo_pedido: codigo,
+        monto_usd: 60,
+        metodo_pago: 'Zelle',
+        referencia: 'ZELLE-FINAL'
+      }
+    }),
+    rFinal
+  );
+  assert.equal(rFinal.statusCode, 200);
+  const finalData = rFinal.json().data;
+  assert.equal(finalData.pagadoCompleto, true);
+  assert.equal(finalData.puntosAcreditados, 85);
+  assert.match(finalData.reciboPdfUrl, /^https:\/\/drive\.google\.com\/file\/d\/mock_pdf_2\/view$/);
+
+  assert.equal(runtime.driveFiles.length, 2);
+  const finalPdf = runtime.driveFiles[1];
+  assert.equal(finalPdf.folder, 'MAVIKO_Recibos');
+  assert.match(finalPdf.name, /^MAVIKO_Recibo_MVK-DIR-/);
+  assert.match(finalPdf.sourceHtml, /PAGADO 100%/);
+  assert.match(finalPdf.sourceHtml, /Camila Recibo/);
+  assert.match(finalPdf.sourceHtml, /REF-REC1/);
+  assert.match(finalPdf.sourceHtml, /ZELLE-FINAL/);
+  assert.match(finalPdf.sourceHtml, /\+85 puntos acreditados/);
+
+  // Verificar que el link quedó guardado en Recibo_PDF (Col U = índice 20) sin mover A..Q
+  const ventasRows = runtime.sheets.get('Registro_Ventas')._rows;
+  assert.equal(ventasRows[0][20], 'Recibo_PDF');
+  assert.equal(ventasRows[1][20], finalData.reciboPdfUrl);
+  assert.equal(runtime.isLockHeld(), false);
+});
