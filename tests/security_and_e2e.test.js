@@ -2499,3 +2499,44 @@ test('Comprobante PDF (v2.3): al liquidar el 100% archiva automáticamente el PD
   assert.equal(ventasRows[1][20], finalData.reciboPdfUrl);
   assert.equal(runtime.isLockHeld(), false);
 });
+
+test('Plantilla Sheets (v2.3.1): escribirEnPrimeraFilaVacia inserta en fila 3 aunque filas 3..50 tengan celdas pre-formateadas vacías, y formatea fechas Date como dd/MM/yyyy HH:mm', async () => {
+  const { runtime, handlers } = buildTestSuite();
+  const adminAuth = { authorization: `Bearer ${TEST_ENV.ADMIN_API_SECRET}` };
+  const sheetV = runtime.sheets.get('Registro_Ventas');
+
+  // Fila 2 ocupada + filas 3..50 con columna A vacía y columna Q con valor "" (como plantilla real con fórmulas)
+  sheetV._rows.push(['MVK-VEN-7483', '22/11/2026', 'Genesis', '0412-0000000', 'Pago Móvil', '', '', '', 20, 0, 0, 'Lonchera', 'Pago confirmado', '', 20, 'WEB_DIRECTA', '']);
+  for (let r = 3; r <= 50; r++) {
+    const emptyTemplateRow = new Array(17).fill('');
+    emptyTemplateRow[16] = 0; // Simula fórmula en col Q (comision_usd) que inflaba getLastRow() a 50
+    sheetV._rows.push(emptyTemplateRow);
+  }
+  assert.equal(sheetV.getLastRow(), 50);
+
+  // Nueva venta directa debe escribirse en la fila 3 (índice 2), NO en la fila 51
+  const rSale = createMockRes();
+  await handlers.admin(
+    createMockReq({
+      method: 'POST',
+      headers: adminAuth,
+      body: {
+        action: 'create_direct_sale',
+        cliente: 'Cliente Fila Visible',
+        metodo_pago: 'Pago Móvil',
+        abono_inicial_usd: 1,
+        items: [{ id: '', nombre: 'Prueba Fila 3', cantidad: 1, precio_usd: 2, descontar_stock: false }]
+      }
+    }),
+    rSale
+  );
+  assert.equal(rSale.statusCode, 200);
+  const codigo = rSale.json().data.codigo_pedido;
+  assert.equal(sheetV._rows[2][0], codigo, 'La nueva venta debe quedar en fila 3 (visible inmediatamente), nunca en fila 51');
+
+  // Verificar formato corto de fecha cuando Sheets almacena un objeto Date en Abonos_Pagos
+  const abSheet = runtime.sheets.get('Abonos_Pagos');
+  abSheet._rows[1][2] = new Date('2026-12-10T21:41:00-04:00');
+  const abInfo = runtime.sandbox.getAbonosForOrder(runtime.sandbox.getSpreadsheet(), codigo);
+  assert.equal(abInfo.historial[0].fecha, '10/12/2026 21:41');
+});

@@ -474,6 +474,14 @@ function nowCaracasDisplay() {
   return Utilities.formatDate(new Date(), MAVIKO_TZ, 'dd/MM/yyyy HH:mm');
 }
 
+function formatDateDisplayMaybe(val) {
+  if (!val) return '';
+  if (Object.prototype.toString.call(val) === '[object Date]' && !isNaN(val.getTime())) {
+    return Utilities.formatDate(val, MAVIKO_TZ, 'dd/MM/yyyy HH:mm');
+  }
+  return String(val).trim();
+}
+
 function todayCaracasYmd() {
   return Utilities.formatDate(new Date(), MAVIKO_TZ, 'yyyy-MM-dd');
 }
@@ -544,7 +552,21 @@ function escribirEnPrimeraFilaVacia(sheet, rowValues) {
     throw new Error('Hoja destino inválida.');
   }
   var cleanRow = rowValues.map(sanitizeCell);
-  var targetRow = Math.max(2, sheet.getLastRow() + 1);
+  var lastRow = sheet.getLastRow();
+  var targetRow = 2;
+
+  if (lastRow >= 2) {
+    // Buscar la primera fila con columna A vacía (evita saltar a la fila 51 si la plantilla tiene fórmulas vacías en filas 3..50)
+    var colA = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+    targetRow = lastRow + 1;
+    for (var i = 0; i < colA.length; i++) {
+      if (String(colA[i][0] || '').trim() === '') {
+        targetRow = i + 2;
+        break;
+      }
+    }
+  }
+
   sheet.getRange(targetRow, 1, 1, cleanRow.length).setValues([cleanRow]);
   SpreadsheetApp.flush();
 
@@ -2060,7 +2082,7 @@ function collectVentasForPhone(ss, telNorm, targetArray, abonosMap) {
     var item = {
       tipo: vendedorTxt && vendedorTxt.toUpperCase() !== 'WEB_VERIFICADA' ? 'Venta Directa' : 'Compra',
       codigo: codigo,
-      fecha: String(r[colFecha] || ''),
+      fecha: formatDateDisplayMaybe(r[colFecha]),
       productos: String(r[colProd] || ''),
       totalUSD: totalNum.toFixed(2),
       agencia: String(r[colAgencia] || ''),
@@ -2437,7 +2459,7 @@ function getAbonosSummaryMapByOrder(ss) {
     map[cod].count += 1;
     map[cod].historial.push({
       idAbono: String(r[colId] || '').trim(),
-      fecha: String(r[colFecha] || '').trim(),
+      fecha: formatDateDisplayMaybe(r[colFecha]),
       metodoPago: String(r[colMetodo] || '').trim(),
       montoUSD: monto,
       montoBS: roundMoney2(parseMoney(r[colMontoBs])),
@@ -2541,7 +2563,7 @@ function findAllOrderRowsAcrossSheets(ss, codigoPedido) {
           sheet: sheetV,
           sheetName: SHEETS.VENTAS,
           rowNumber: i + 2,
-          fecha: String(rowsV[i][colFechaV] || ''),
+          fecha: formatDateDisplayMaybe(rowsV[i][colFechaV]),
           cliente: String(rowsV[i][colCliV] || ''),
           telefono: String(rowsV[i][colTelV] || ''),
           metodoPago: String(rowsV[i][colMetV] || ''),
