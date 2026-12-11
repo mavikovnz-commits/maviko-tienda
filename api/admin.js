@@ -30,7 +30,8 @@ const ALLOWED_ADMIN_ACTIONS = new Set([
   'manage_coupon',
   'verify_account_email',
   'create_direct_sale',
-  'register_installment'
+  'register_installment',
+  'add_items_to_order'
 ]);
 
 function createHandler(deps = {}) {
@@ -225,6 +226,30 @@ function createHandler(deps = {}) {
       payload.monto_usd = montoUSD;
       payload.monto_bs = montoBS;
       payload.tasa_bcv = tasaBCV;
+      payload.metodo_pago = sanitizeForSheet(body?.metodo_pago || 'Pago Móvil', 50);
+      payload.referencia = sanitizeForSheet(body?.referencia || '', 60);
+      payload.nota = sanitizeForSheet(body?.nota || '', 200);
+    } else if (action === 'add_items_to_order') {
+      const codigoPedido = cleanText(body?.codigo_pedido, 64).toUpperCase();
+      if (!isValidOrderCode(codigoPedido)) {
+        return sendJson(res, 400, 'validation_error', 'Código de pedido inválido.');
+      }
+      if (!Array.isArray(body?.items) || body.items.length === 0 || body.items.length > 30) {
+        return sendJson(res, 400, 'validation_error', 'Debes incluir entre 1 y 30 artículos adicionales.');
+      }
+      payload.codigo_pedido = codigoPedido;
+      payload.items = body.items.map((it) => ({
+        id: cleanText(it?.id || '', 60),
+        nombre: sanitizeForSheet(it?.nombre || '', 120),
+        talla: sanitizeForSheet(it?.talla || '', 40),
+        cantidad: Number(it?.cantidad || 0),
+        precio_usd: Number(it?.precio_usd || 0),
+        descontar_stock: it?.descontar_stock !== false
+      }));
+      payload.descuento_usd = Number(body?.descuento_usd || 0);
+      payload.abono_adicional_usd = Number(body?.abono_adicional_usd || 0);
+      payload.monto_bs = Number(body?.monto_bs || 0);
+      payload.tasa_bcv = Number(body?.tasa_bcv || 0);
       payload.metodo_pago = sanitizeForSheet(body?.metodo_pago || 'Pago Móvil', 50);
       payload.referencia = sanitizeForSheet(body?.referencia || '', 60);
       payload.nota = sanitizeForSheet(body?.nota || '', 200);

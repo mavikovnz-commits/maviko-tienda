@@ -2282,3 +2282,145 @@ test('Ventas Directas & Abonos (v2.3): flujo completo multiprenda, reserva stock
   assert.equal(runtime.sheets.get('Catalogo_Web')._rows[3][5], 'Única:1');
   assert.equal(runtime.isLockHeld(), false, 'El bloqueo nunca debe quedar retenido tras operaciones de ventas directas/abonos');
 });
+
+test('Ventas Directas (v2.3): unificar nuevos productos a una venta abierta recalcula total/saldo, reserva stock adicional, acredita puntos totales y restaura todo al cancelar', async () => {
+  const { runtime, handlers } = buildTestSuite();
+  const adminAuth = { authorization: `Bearer ${TEST_ENV.ADMIN_API_SECRET}` };
+
+  // 1. Venta inicial: 1x NK-AF1-01 ($85) con abono inicial $30 -> Saldo $55
+  const rOpen = createMockRes();
+  await handlers.admin(
+    createMockReq({
+      method: 'POST',
+      headers: adminAuth,
+      body: {
+        action: 'create_direct_sale',
+        cliente: 'Sofía Cuenta Abierta',
+        telefono: '0414-7771234',
+        metodo_pago: 'Pago Móvil',
+        abono_inicial_usd: 30,
+        items: [{ id: 'NK-AF1-01', talla: '40', cantidad: 1, precio_usd: 85, descontar_stock: true }]
+      }
+    }),
+    rOpen
+  );
+  assert.equal(rOpen.statusCode, 200);
+  const codigo = rOpen.json().data.codigo_pedido;
+  assert.equal(runtime.sheets.get('Catalogo_Web')._rows[1][5], '40:1, 41:0');
+  assert.equal(runtime.sheets.get('Catalogo_Web')._rows[2][5], '5');
+
+  // 2. Días después, la cliente agrega 1x CV-LOT-02 ($22.50) + 1x Accesorio Manual ($40) y da $20 extra hoy
+  const rAdd = createMockRes();
+  await handlers.admin(
+    createMockReq({
+      method: 'POST',
+      headers: adminAuth,
+      body: {
+        action: 'add_items_to_order',
+        codigo_pedido: codigo,
+        abono_adicional_usd: 20,
+        metodo_pago: 'Zelle',
+        referencia: 'ZELLE-ADD',
+        items: [
+          { id: 'CV-LOT-02', talla: 'Única', cantidad: 1, precio_usd: 22.5, descontar_stock: true },
+          { id: '', nombre: 'Accesorio Manual', talla: 'Única', cantidad: 1, precio_usd: 40, descontar_stock: false }
+        ]
+      }
+    }),
+    rAdd
+  );
+  assert.equal(rAdd.statusCode, 200);
+  const addData = rAdd.json().data;
+  assert.equal(addData.totalAnteriorUSD, 85);
+  assert.equal(addData.adicionalUSD, 62.5);
+  assert.equal(addData.nuevoTotalUSD, 147.5);
+  assert.equal(addData.abonadoUSD, 50);
+  assert.equal(addData.saldoPendienteUSD, 97.5);
+  assert.equal(addData.stockReservado, 1);
+  assert.equal(runtime.sheets.get('Catalogo_Web')._rows[2][5], '4', 'Debe descontar el stock del producto agregado');
+
+  // 3. Liquidar el saldo unificado ($97.50) -> Pago confirmado y 147 puntos VIP totales
+  const rPay = createMockRes();
+  await handlers.admin(
+    createMockReq({
+      method: 'POST',
+      headers: adminAuth,
+      body: {
+        action: 'register_installment',
+        codigo_pedido: codigo,
+        monto_usd: 97.5,
+        metodo_pago: 'Efectivo / Divisas'
+      }
+    }),
+    rPay
+  );
+  assert.equal(rPay.statusCode, 200);
+  assert.equal(rPay.json().data.estado, 'Pago confirmado');
+  assert.equal(rPay.json().data.puntosAcreditados, 147);
+
+  // 4. Intentar sumar productos a una venta ya confirmada/cerrada debe rechazarse
+  const rClosed = createMockRes();
+  await handlers.admin(
+    createMockReq({
+      method: 'POST',
+      headers: adminAuth,
+      body: {
+        action: 'add_items_to_order',
+        codigo_pedido: codigo,
+        items: [{ id: '', nombre: 'Extra Cerrado', cantidad: 1, precio_usd: 15, descontar_stock: false }]
+      }
+    }),
+    rClosed
+  );
+  assert.equal(rClosed.statusCode, 400);
+
+  // 5. Venta abierta con producto sumado y luego cancelada -> debe restaurar el stock de AMBOS productos
+  const rOpen2 = createMockRes();
+  await handlers.admin(
+    createMockReq({
+      method: 'POST',
+      headers: adminAuth,
+      body: {
+        action: 'create_direct_sale',
+        cliente: 'Cliente Cancel Multiprenda',
+        telefono: '0414-7779999',
+        abono_inicial_usd: 10,
+        items: [{ id: 'NK-AF1-01', talla: '40', cantidad: 1, precio_usd: 85, descontar_stock: true }]
+      }
+    }),
+    rOpen2
+  );
+  const cod2 = rOpen2.json().data.codigo_pedido;
+  assert.equal(runtime.sheets.get('Catalogo_Web')._rows[1][5], '40:0, 41:0');
+
+  const rAdd2 = createMockRes();
+  await handlers.admin(
+    createMockReq({
+      method: 'POST',
+      headers: adminAuth,
+      body: {
+        action: 'add_items_to_order',
+        codigo_pedido: cod2,
+        items: [{ id: 'LAST-UNIT-01', talla: 'Única', cantidad: 1, precio_usd: 60, descontar_stock: true }]
+      }
+    }),
+    rAdd2
+  );
+  assert.equal(rAdd2.statusCode, 200);
+  assert.equal(runtime.sheets.get('Catalogo_Web')._rows[3][5], 'Única:0');
+
+  const rCancel2 = createMockRes();
+  await handlers.admin(
+    createMockReq({
+      method: 'POST',
+      headers: adminAuth,
+      body: { action: 'cancel_order', codigo_pedido: cod2, motivo: 'Cancelación cuenta unificada' }
+    }),
+    rCancel2
+  );
+  assert.equal(rCancel2.statusCode, 200);
+  assert.equal(rCancel2.json().data.stockRestaurado, 2);
+  assert.equal(runtime.sheets.get('Catalogo_Web')._rows[1][5], '40:1, 41:0');
+  assert.equal(runtime.sheets.get('Catalogo_Web')._rows[3][5], 'Única:1');
+  assert.equal(runtime.isLockHeld(), false);
+});

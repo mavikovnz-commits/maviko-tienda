@@ -126,7 +126,8 @@ var ADMIN_ACTIONS = {
   admin_manage_coupon: true,
   admin_verify_account_email: true,
   admin_create_direct_sale: true,
-  admin_register_installment: true
+  admin_register_installment: true,
+  admin_add_items_to_order: true
 };
 
 // ======================== ENDPOINTS HTTP ========================
@@ -238,6 +239,8 @@ function doPost(e) {
         return handleAdminCreateDirectSale(payload);
       case 'admin_register_installment':
         return handleAdminRegisterInstallment(payload);
+      case 'admin_add_items_to_order':
+        return handleAdminAddItemsToOrder(payload);
       default:
         return jsonOut('validation_error', 'Operación no soportada.');
     }
@@ -841,13 +844,14 @@ function _getActiveReservedInventoryMap(ss) {
  * descuenta contra reservas activas en Inventory_Reservations para impedir sobreventa
  * preservando intactas las fórmulas vinculadas a Inventario_Stock.
  */
-function _reserveInventoryUnlocked(ss, codigoPedido, itemsInmediata) {
+function _reserveInventoryUnlocked(ss, codigoPedido, itemsInmediata, opts) {
   if (!Array.isArray(itemsInmediata) || itemsInmediata.length === 0) {
     return { ok: true, reservedCount: 0 };
   }
 
   // Si es un reintento de recuperación y ya existe reserva activa para este pedido, no descontar doble
-  if (hasActiveInventoryReservation(ss, codigoPedido)) {
+  // (salvo cuando se agregan nuevos productos a una venta abierta mediante opts.allowAppend)
+  if (!(opts && opts.allowAppend) && hasActiveInventoryReservation(ss, codigoPedido)) {
     return { ok: true, reservedCount: itemsInmediata.length, alreadyReserved: true };
   }
 
@@ -2504,6 +2508,8 @@ function findAllOrderRowsAcrossSheets(ss, codigoPedido) {
     var colMetV = findColIndex(hmV, ['metodo_pago', 'metodo', 'pago'], 4);
     var colRefV = findColIndex(hmV, ['referencia', 'ref', 'referencia_pago'], 5);
     var colTotV = findColIndex(hmV, ['total_usd', 'total', 'monto_usd'], 8);
+    var colTotBsV = findColIndex(hmV, ['total_bs', 'monto_bs', 'bs'], 9);
+    var colTasaV = findColIndex(hmV, ['tasa_bcv', 'tasa'], 10);
     var colProdV = findColIndex(hmV, ['productos', 'producto', 'detalle'], 11);
     var colEstV = findColIndex(hmV, ['estado', 'estatus', 'status'], 12);
     var colGuiV = findColIndex(hmV, ['guia', 'numero_guia', 'tracking'], 13);
@@ -2526,10 +2532,15 @@ function findAllOrderRowsAcrossSheets(ss, codigoPedido) {
           productos: String(rowsV[i][colProdV] || ''),
           referencia: String(rowsV[i][colRefV] || ''),
           totalUSD: parseMoney(rowsV[i][colTotV]),
+          tasaBCV: roundMoney2(parseMoney(rowsV[i][colTasaV])),
           abonadoUSD: rawAbon !== '' && rawAbon !== null ? roundMoney2(parseMoney(rawAbon)) : null,
           saldoPendienteUSD: rawSald !== '' && rawSald !== null ? roundMoney2(parseMoney(rawSald)) : null,
           fechaLimite: colLimV !== -1 && colLimV < rowsV[i].length ? formatYmdMaybe(rowsV[i][colLimV]) : '',
           estado: String(rowsV[i][colEstV] || 'Pendiente de pago').trim(),
+          colTotal: colTotV,
+          colTotalBS: colTotBsV,
+          colTasa: colTasaV,
+          colProductos: colProdV,
           colEstado: colEstV,
           colRef: colRefV,
           colMetodo: colMetV,
@@ -2694,6 +2705,12 @@ function handleAdminCreateDirectSale(p) {
 function handleAdminRegisterInstallment(p) {
   return withScriptLock(function () {
     return _registerInstallmentUnlocked(getSpreadsheet(), p);
+  });
+}
+
+function handleAdminAddItemsToOrder(p) {
+  return withScriptLock(function () {
+    return _addItemsToOpenOrderUnlocked(getSpreadsheet(), p);
   });
 }
 
@@ -3242,6 +3259,213 @@ function _registerInstallmentUnlocked(ss, p) {
   );
 }
 
+function _addItemsToOpenOrderUnlocked(ss, p) {
+  var codigo = String(p.codigo_pedido || '').trim().toUpperCase();
+  if (!codigo) {
+    return jsonOut('validation_error', 'Debes indicar el código de la venta abierta.');
+  }
+  var operador = sanitizeCell(p.operador || 'SHEETS_ADMIN');
+
+  var matches = findAllOrderRowsAcrossSheets(ss, codigo);
+  var ventaMatch = null;
+  for (var m = 0; m < matches.length; m++) {
+    if (matches[m].sheetName === SHEETS.VENTAS) {
+      ventaMatch = matches[m];
+      break;
+    }
+  }
+  if (!ventaMatch) {
+    return jsonOut('not_found', 'Venta no encontrada en Registro_Ventas: ' + codigo);
+  }
+
+  var openStates = ['Pendiente de pago', 'Pago reportado', 'Pago en revisión', 'Pago parcial'];
+  if (openStates.indexOf(ventaMatch.estado) === -1) {
+    return jsonOut(
+      'validation_error',
+      'Solo se pueden agregar productos a una venta abierta (estado actual: "' + ventaMatch.estado + '"). Crea una nueva venta directa para compras adicionales.'
+    );
+  }
+
+  var rawItems = Array.isArray(p.items) ? p.items : [];
+  if (rawItems.length === 0 || rawItems.length > 30) {
+    return jsonOut('validation_error', 'Agrega entre 1 y 30 artículos adicionales.');
+  }
+
+  var catalogById = {};
+  var catSheet = ss.getSheetByName(SHEETS.CATALOGO);
+  if (catSheet && catSheet.getLastRow() >= 2) {
+    var hmC = getHeaderMap(catSheet);
+    var colCId = findColIndex(hmC, ['id', 'sku', 'codigo'], 0);
+    var colCNom = findColIndex(hmC, ['nombre', 'producto', 'titulo'], 1);
+    var colCPrec = findColIndex(hmC, ['preciousd', 'precio_usd', 'precio'], 3);
+    var catRows = catSheet.getRange(2, 1, catSheet.getLastRow() - 1, Math.max(hmC.count, 4)).getValues();
+    for (var c = 0; c < catRows.length; c++) {
+      var cid = String(catRows[c][colCId] || '').trim();
+      if (!cid) continue;
+      catalogById[cid.toLowerCase()] = {
+        id: cid,
+        nombre: String(catRows[c][colCNom] || cid).trim(),
+        precioUSD: roundMoney2(parseMoney(catRows[c][colCPrec]))
+      };
+    }
+  }
+
+  var subtotalAdicionalUSD = 0;
+  var itemsConStock = [];
+  var descripcionPartes = [];
+
+  for (var i = 0; i < rawItems.length; i++) {
+    var it = rawItems[i] || {};
+    var itemId = String(it.id || '').trim();
+    var catMatch = itemId ? catalogById[itemId.toLowerCase()] : null;
+    var nombre = sanitizeCell(String(it.nombre || (catMatch ? catMatch.nombre : '')).trim());
+    var talla = sanitizeCell(String(it.talla || '').trim());
+    var cantidad = parseInt(it.cantidad, 10);
+    var precioUSD = roundMoney2(
+      it.precio_usd !== undefined && it.precio_usd !== null && it.precio_usd !== ''
+        ? parseMoney(it.precio_usd)
+        : catMatch
+          ? catMatch.precioUSD
+          : 0
+    );
+
+    if (!nombre) {
+      return jsonOut('validation_error', 'Uno de los artículos adicionales no tiene nombre válido.');
+    }
+    if (!cantidad || cantidad < 1 || cantidad > 50) {
+      return jsonOut('validation_error', 'Cantidad inválida para "' + nombre + '" (1 a 50).');
+    }
+    if (precioUSD <= 0) {
+      return jsonOut('validation_error', 'El precio USD para "' + nombre + '" debe ser mayor a 0.');
+    }
+
+    subtotalAdicionalUSD = roundMoney2(subtotalAdicionalUSD + precioUSD * cantidad);
+    var tallaTxt = talla ? ' (Talla: ' + talla + ')' : '';
+    descripcionPartes.push(cantidad + 'x ' + nombre + tallaTxt + ' [$' + precioUSD.toFixed(2) + ']');
+
+    var descontarStock = it.descontar_stock !== false && Boolean(itemId && catMatch);
+    if (descontarStock) {
+      itemsConStock.push({
+        id: catMatch.id,
+        nombre: catMatch.nombre,
+        talla: talla,
+        cantidad: cantidad
+      });
+    }
+  }
+
+  var descuentoAdicionalUSD = roundMoney2(Math.max(0, parseMoney(p.descuento_usd || 0)));
+  var adicionalUSD = roundMoney2(subtotalAdicionalUSD - descuentoAdicionalUSD);
+  if (adicionalUSD <= 0) {
+    return jsonOut('validation_error', 'El monto neto de los productos agregados debe ser mayor a $0.00 USD.');
+  }
+
+  // 1. Reservar stock atómicamente ANTES de modificar la fila de Registro_Ventas
+  var stockReservado = 0;
+  if (itemsConStock.length > 0) {
+    var stockRes = _reserveInventoryUnlocked(ss, codigo, itemsConStock, { allowAppend: true });
+    if (!stockRes.ok) {
+      return jsonOut('validation_error', stockRes.message);
+    }
+    stockReservado = stockRes.reservedCount || itemsConStock.length;
+  }
+
+  // 2. Actualizar Total_USD, Total_BS, Productos, Abonado_USD y Saldo_Pendiente_USD en la misma fila
+  var bal = _computeOrderPaidAndBalance(ss, codigo, [ventaMatch]);
+  var totalAnteriorUSD = bal.totalUSD;
+  var nuevoTotalUSD = roundMoney2(totalAnteriorUSD + adicionalUSD);
+  var nuevoSaldoUSD = roundMoney2(Math.max(0, nuevoTotalUSD - bal.abonadoUSD));
+  var descripcionAdicional = descripcionPartes.join(' | ');
+  var nuevoProductosTexto = ventaMatch.productos
+    ? ventaMatch.productos + ' | ' + descripcionAdicional
+    : descripcionAdicional;
+
+  var abonoCols = ensureRegistroVentasAbonoColumns(ventaMatch.sheet);
+  ventaMatch.sheet.getRange(ventaMatch.rowNumber, ventaMatch.colTotal + 1).setValue(nuevoTotalUSD);
+  if (ventaMatch.tasaBCV > 0 && ventaMatch.colTotalBS !== -1) {
+    ventaMatch.sheet.getRange(ventaMatch.rowNumber, ventaMatch.colTotalBS + 1).setValue(roundMoney2(nuevoTotalUSD * ventaMatch.tasaBCV));
+  }
+  ventaMatch.sheet.getRange(ventaMatch.rowNumber, ventaMatch.colProductos + 1).setValue(sanitizeCell(nuevoProductosTexto));
+  ventaMatch.sheet.getRange(ventaMatch.rowNumber, abonoCols.colAbonado + 1).setValue(bal.abonadoUSD);
+  ventaMatch.sheet.getRange(ventaMatch.rowNumber, abonoCols.colSaldo + 1).setValue(nuevoSaldoUSD);
+  if (bal.abonadoUSD > 0 && ventaMatch.estado !== 'Pago parcial') {
+    ventaMatch.sheet.getRange(ventaMatch.rowNumber, ventaMatch.colEstado + 1).setValue('Pago parcial');
+  }
+  SpreadsheetApp.flush();
+
+  // 3. Si además se reportó un abono simultáneo al agregar los productos, registrarlo en el mismo bloqueo
+  var abonoExtraUSD = roundMoney2(Math.max(0, parseMoney(p.abono_adicional_usd || 0)));
+  var montoBsExtra = roundMoney2(Math.max(0, parseMoney(p.monto_bs || 0)));
+  var tasaExtra = roundMoney2(Math.max(0, parseMoney(p.tasa_bcv || 0)));
+  var estadoFinal = bal.abonadoUSD > 0 ? 'Pago parcial' : ventaMatch.estado;
+  var abonadoFinalUSD = bal.abonadoUSD;
+  var saldoFinalUSD = nuevoSaldoUSD;
+  var puntosAcreditados = 0;
+  var idAbonoExtra = '';
+
+  if (abonoExtraUSD > 0 || (montoBsExtra > 0 && tasaExtra > 0)) {
+    var abRes = JSON.parse(
+      _registerInstallmentUnlocked(ss, {
+        codigo_pedido: codigo,
+        monto_usd: abonoExtraUSD,
+        monto_bs: montoBsExtra,
+        tasa_bcv: tasaExtra,
+        metodo_pago: p.metodo_pago || 'Pago Móvil',
+        referencia: p.referencia || '',
+        nota: p.nota || 'Abono al agregar producto(s)',
+        operador: operador
+      }).getContent()
+    );
+    if (abRes.status !== 'success') {
+      // El producto ya quedó sumado, informar el error del abono sin mentir
+      return jsonOut(
+        'validation_error',
+        'Productos sumados al pedido (+$' + adicionalUSD.toFixed(2) + '), pero el abono adicional falló: ' + abRes.message
+      );
+    }
+    idAbonoExtra = abRes.data.id_abono || '';
+    abonadoFinalUSD = abRes.data.abonadoUSD;
+    saldoFinalUSD = abRes.data.saldoPendienteUSD;
+    estadoFinal = abRes.data.estado;
+    puntosAcreditados = abRes.data.puntosAcreditados || 0;
+  }
+
+  recordAudit(
+    ss,
+    'ORDER_ITEMS_ADDED',
+    codigo,
+    operador,
+    'Agregados: ' +
+      descripcionAdicional +
+      ' (+$' +
+      adicionalUSD.toFixed(2) +
+      ') | Total: $' +
+      totalAnteriorUSD.toFixed(2) +
+      ' -> $' +
+      nuevoTotalUSD.toFixed(2) +
+      ' | Saldo: $' +
+      saldoFinalUSD.toFixed(2) +
+      ' | Stock reservado: ' +
+      stockReservado
+  );
+
+  return jsonOut('success', 'Producto(s) unificados a la venta ' + codigo + '. Nuevo saldo: $' + saldoFinalUSD.toFixed(2) + ' USD.', {
+    codigo_pedido: codigo,
+    cliente: ventaMatch.cliente,
+    productosAgregados: descripcionAdicional,
+    productosTotal: nuevoProductosTexto,
+    totalAnteriorUSD: totalAnteriorUSD,
+    adicionalUSD: adicionalUSD,
+    nuevoTotalUSD: nuevoTotalUSD,
+    abonadoUSD: abonadoFinalUSD,
+    saldoPendienteUSD: saldoFinalUSD,
+    estado: estadoFinal,
+    stockReservado: stockReservado,
+    id_abono: idAbonoExtra,
+    puntosAcreditados: puntosAcreditados
+  });
+}
+
 function _updateStatusUnlocked(ss, p) {
   var codigo = String(p.codigo_pedido || '').trim().toUpperCase();
   var nuevoEstado = String(p.estado || '').trim();
@@ -3603,6 +3827,7 @@ function onOpen() {
     SpreadsheetApp.getUi()
       .createMenu('MAVIKO Admin')
       .addItem('Nueva Venta Directa (POS / Abonos)', 'mavikoAbrirModalVentaDirecta')
+      .addItem('Agregar producto(s) a venta abierta seleccionada', 'mavikoAbrirModalAgregarProductos')
       .addItem('Registrar Abono a fila seleccionada', 'mavikoAbrirModalRegistrarAbono')
       .addItem('Ver Estado de Cuenta / Abonos de fila', 'mavikoVerEstadoCuentaFila')
       .addSeparator()
@@ -3845,6 +4070,232 @@ function mavikoUiRegistrarAbono(formData) {
   payload.operador = userEmail;
   var res = handleAdminRegisterInstallment(payload);
   return JSON.parse(res.getContent());
+}
+
+function mavikoUiAgregarProductosVenta(formData) {
+  var userEmail = 'SHEETS_ADMIN';
+  try {
+    userEmail = Session.getActiveUser().getEmail() || 'SHEETS_ADMIN';
+  } catch (e) {}
+  var payload = formData || {};
+  payload.operador = userEmail;
+  var res = handleAdminAddItemsToOrder(payload);
+  return JSON.parse(res.getContent());
+}
+
+function mavikoAbrirModalAgregarProductos() {
+  var ui = SpreadsheetApp.getUi();
+  var info = mavikoObtenerResumenFilaSeleccionada();
+  if (!info.ok) {
+    ui.alert(info.message);
+    return;
+  }
+  var openStates = ['Pendiente de pago', 'Pago reportado', 'Pago en revisión', 'Pago parcial'];
+  if (openStates.indexOf(info.estado) === -1) {
+    ui.alert(
+      'La venta ' +
+        info.codigo +
+        ' tiene estado "' +
+        info.estado +
+        '". Solo se pueden sumar productos a ventas abiertas (Pendiente / Pago parcial).'
+    );
+    return;
+  }
+
+  var catalog = mavikoObtenerCatalogoParaModal();
+  var html = [
+    '<!DOCTYPE html><html><head><base target="_top"><meta charset="utf-8">',
+    '<style>',
+    '*{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}',
+    'body{margin:0;padding:16px;background:#FAF8F5;color:#141413;font-size:13px}',
+    'h2{margin:0 0 4px;font-size:17px}',
+    '.sub{margin:0 0 12px;color:#6B665E;font-size:12px}',
+    '.card{background:#fff;border:1px solid #E8E3DC;border-radius:14px;padding:12px 14px;margin-bottom:12px}',
+    '.card h3{margin:0 0 10px;font-size:12px;text-transform:uppercase;letter-spacing:0.06em;color:#B8532A}',
+    '.stats{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;text-align:center}',
+    '.stat{background:#FAF8F5;border:1px solid #E8E3DC;border-radius:10px;padding:8px}',
+    '.stat small{display:block;font-size:10px;color:#6B665E;text-transform:uppercase}',
+    '.stat strong{font-size:15px}',
+    '.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}',
+    '.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}',
+    'label{display:block;font-size:11px;font-weight:600;color:#6B665E;margin-bottom:3px}',
+    'input,select,textarea{width:100%;padding:7px 9px;border:1px solid #DDD6CC;border-radius:9px;font-size:12.5px;background:#FAF8F5;color:#141413}',
+    '.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 14px;border-radius:999px;border:none;font-size:12px;font-weight:600;cursor:pointer}',
+    '.btn-dark{background:#141413;color:#FAF8F5}.btn-accent{background:#B8532A;color:#fff}.btn-soft{background:#F2EFE9;color:#141413;border:1px solid #E8E3DC}',
+    '.btn-sm{padding:5px 10px;font-size:11px}',
+    '.cart-item{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 9px;background:#FAF8F5;border:1px solid #E8E3DC;border-radius:10px;margin-top:6px;font-size:12px}',
+    '.badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:10px;font-weight:700;background:#F2EFE9;color:#B8532A}',
+    '.summary{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-top:1px dashed #E8E3DC;margin-top:8px}',
+    '.err{background:#FEF2F2;border:1px solid #FECACA;color:#991B1B;padding:9px 12px;border-radius:10px;margin-bottom:10px;font-size:12px;display:none}',
+    '.ok{background:#F0FDF4;border:1px solid #BBF7D0;color:#166534;padding:12px 14px;border-radius:12px;font-size:12.5px;display:none}',
+    'textarea.wa{width:100%;min-height:115px;font-family:monospace;font-size:11.5px;background:#FAF8F5;margin-top:8px}',
+    '.row-end{display:flex;justify-content:flex-end;gap:8px;margin-top:10px}',
+    '.hidden{display:none}',
+    '</style></head><body>',
+    '<h2>Sumar Producto(s) · <span style="font-family:monospace;color:#B8532A" id="lblCod"></span></h2>',
+    '<p class="sub" id="lblCli"></p>',
+    '<div id="errBox" class="err"></div>',
+    '<div id="okBox" class="ok"></div>',
+    '<div id="formWrap">',
+    '  <div class="card">',
+    '    <div class="stats">',
+    '      <div class="stat"><small>Total Actual</small><strong id="stTotal"></strong></div>',
+    '      <div class="stat"><small>Abonado</small><strong id="stAbon" style="color:#166534"></strong></div>',
+    '      <div class="stat"><small>Saldo Actual</small><strong id="stSaldo" style="color:#B8532A"></strong></div>',
+    '    </div>',
+    '  </div>',
+    '  <div class="card">',
+    '    <h3>1. Productos a Unificar en Esta Cuenta</h3>',
+    '    <div class="grid" style="grid-template-columns:2fr 1fr">',
+    '      <div><label>Producto del catálogo</label><select id="selProd" onchange="onSelectProd()"></select></div>',
+    '      <div><label>Talla / Stock</label><select id="selTalla"></select></div>',
+    '    </div>',
+    '    <div class="grid3" style="margin-top:8px">',
+    '      <div><label>Cantidad</label><input id="inpQty" type="number" min="1" max="50" value="1"></div>',
+    '      <div><label>Precio Unit. (USD)</label><input id="inpPrecio" type="number" step="0.01" min="0.01"></div>',
+    '      <div style="display:flex;align-items:flex-end"><button type="button" class="btn btn-dark" style="width:100%" onclick="addCatalogItem()">+ Agregar</button></div>',
+    '    </div>',
+    '    <details style="margin-top:8px"><summary style="cursor:pointer;font-size:11px;color:#B8532A;font-weight:600">+ Agregar artículo manual (fuera de catálogo)</summary>',
+    '      <div class="grid3" style="margin-top:6px">',
+    '        <div><label>Nombre</label><input id="manNom" placeholder="Ej: Bolso adicional"></div>',
+    '        <div><label>Talla / Nota</label><input id="manTalla" placeholder="Única"></div>',
+    '        <div><label>Precio USD</label><input id="manPrecio" type="number" step="0.01" min="0.01"></div>',
+    '      </div>',
+    '      <div class="row-end"><button type="button" class="btn btn-soft btn-sm" onclick="addManualItem()">Agregar manual</button></div>',
+    '    </details>',
+    '    <div id="cartList" style="margin-top:8px"></div>',
+    '    <div class="grid" style="margin-top:10px">',
+    '      <div><label>Descuento en estos productos (USD)</label><input id="inpDesc" type="number" step="0.01" min="0" value="0" oninput="recalc()"></div>',
+    '      <div style="text-align:right;padding-top:14px"><span style="font-size:11px;color:#6B665E">SUMA ADICIONAL: </span><strong id="lblAdd" style="font-size:15px">+$0.00</strong></div>',
+    '    </div>',
+    '  </div>',
+    '  <div class="card">',
+    '    <h3>2. Abono Adicional Hoy (Opcional)</h3>',
+    '    <div class="grid3">',
+    '      <div><label>Tasa BCV</label><input id="inpTasa" type="number" step="0.01" min="0" oninput="onBs()"></div>',
+    '      <div><label>Monto Bs</label><input id="inpBs" type="number" step="0.01" min="0" oninput="onBs()"></div>',
+    '      <div><label>Abono Extra (USD)</label><input id="inpAbonoUsd" type="number" step="0.01" min="0" value="0" oninput="recalc()"></div>',
+    '    </div>',
+    '    <div class="grid" style="margin-top:8px">',
+    '      <div><label>Método de Pago</label><select id="selMetodo"><option>Pago Móvil</option><option>Zelle</option><option>Efectivo / Divisas</option><option>Binance / USDT</option></select></div>',
+    '      <div><label>Referencia</label><input id="inpRef" placeholder="Opcional si abona hoy"></div>',
+    '    </div>',
+    '    <div class="summary">',
+    '      <span style="font-size:12px;color:#6B665E">Nuevo Total: <strong id="lblNewTotal">$0.00</strong></span>',
+    '      <strong id="lblNewSaldo" style="font-size:15px;color:#B8532A">Nuevo Saldo: $0.00 USD</strong>',
+    '    </div>',
+    '  </div>',
+    '  <div class="row-end">',
+    '    <button type="button" class="btn btn-soft" onclick="google.script.host.close()">Cancelar</button>',
+    '    <button type="button" id="btnGuardar" class="btn btn-accent" onclick="guardar()">Unificar a Esta Venta</button>',
+    '  </div>',
+    '</div>',
+    '<script>',
+    'var INFO = ' + mavikoSafeJsonForScript(info) + ';',
+    'var CATALOG = ' + mavikoSafeJsonForScript(catalog) + ';',
+    'var cart = [];',
+    'function esc(s){return String(s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");}',
+    'document.getElementById("lblCod").textContent = INFO.codigo;',
+    'document.getElementById("lblCli").textContent = INFO.cliente + (INFO.telefono ? " ("+INFO.telefono+")" : "") + " · Ya lleva: " + INFO.productos;',
+    'document.getElementById("stTotal").textContent = "$"+INFO.totalUSD.toFixed(2);',
+    'document.getElementById("stAbon").textContent = "$"+INFO.abonadoUSD.toFixed(2);',
+    'document.getElementById("stSaldo").textContent = "$"+INFO.saldoPendienteUSD.toFixed(2);',
+    'function init(){',
+    '  var sel = document.getElementById("selProd");',
+    '  if(!CATALOG.length){ sel.innerHTML="<option value=\\"\\">Sin catálogo activo</option>"; return; }',
+    '  sel.innerHTML = CATALOG.map(function(p, idx){',
+    '    return "<option value=\\""+idx+"\\">"+esc(p.nombre)+" — $"+p.precioUSD.toFixed(2)+" (Disp: "+p.stockTotal+")</option>";',
+    '  }).join("");',
+    '  onSelectProd();',
+    '}',
+    'function onSelectProd(){',
+    '  var p = CATALOG[parseInt(document.getElementById("selProd").value,10)]; if(!p) return;',
+    '  document.getElementById("inpPrecio").value = p.precioUSD.toFixed(2);',
+    '  document.getElementById("selTalla").innerHTML = p.tallas.map(function(t){ return "<option value=\\""+esc(t.talla)+"\\">"+esc(t.talla)+" (Stock: "+t.qty+")</option>"; }).join("");',
+    '}',
+    'function addCatalogItem(){',
+    '  var p = CATALOG[parseInt(document.getElementById("selProd").value,10)]; if(!p) return showErr("Selecciona un producto.");',
+    '  cart.push({id:p.id,nombre:p.nombre,talla:document.getElementById("selTalla").value,cantidad:parseInt(document.getElementById("inpQty").value,10)||1,precio_usd:parseFloat(document.getElementById("inpPrecio").value)||p.precioUSD,descontar_stock:true});',
+    '  renderCart();',
+    '}',
+    'function addManualItem(){',
+    '  var nom=document.getElementById("manNom").value.trim(), talla=document.getElementById("manTalla").value.trim(), pr=parseFloat(document.getElementById("manPrecio").value);',
+    '  if(!nom || !(pr>0)) return showErr("Indica nombre y precio USD.");',
+    '  cart.push({id:"",nombre:nom,talla:talla,cantidad:1,precio_usd:pr,descontar_stock:false});',
+    '  document.getElementById("manNom").value="";document.getElementById("manTalla").value="";document.getElementById("manPrecio").value="";',
+    '  renderCart();',
+    '}',
+    'function removeItem(i){cart.splice(i,1);renderCart();}',
+    'function renderCart(){',
+    '  document.getElementById("errBox").style.display="none";',
+    '  var box=document.getElementById("cartList");',
+    '  if(!cart.length){ box.innerHTML="<p style=\\"font-size:11.5px;color:#6B665E;margin:6px 0 0\\">Agrega los productos que se sumarán a esta venta.</p>"; recalc(); return; }',
+    '  box.innerHTML = cart.map(function(it,i){',
+    '    var sub=(it.precio_usd*it.cantidad).toFixed(2);',
+    '    return "<div class=\\"cart-item\\"><div><strong>"+it.cantidad+"x "+esc(it.nombre)+"</strong> "+(it.talla?"("+esc(it.talla)+") ":"")+"<span class=\\"badge\\">"+(it.descontar_stock?"Stock":"Manual")+"</span></div><div style=\\"display:flex;align-items:center;gap:8px\\"><strong>$"+sub+"</strong><button type=\\"button\\" class=\\"btn btn-soft btn-sm\\" onclick=\\"removeItem("+i+")\\">✕</button></div></div>";',
+    '  }).join("");',
+    '  recalc();',
+    '}',
+    'function onBs(){',
+    '  var bs=parseFloat(document.getElementById("inpBs").value)||0, t=parseFloat(document.getElementById("inpTasa").value)||0;',
+    '  if(bs>0 && t>0){ document.getElementById("inpAbonoUsd").value=(bs/t).toFixed(2); recalc(); }',
+    '}',
+    'function recalc(){',
+    '  var sub=cart.reduce(function(a,b){return a+b.precio_usd*b.cantidad;},0);',
+    '  var desc=Math.max(0,parseFloat(document.getElementById("inpDesc").value)||0);',
+    '  var add=Math.max(0,Math.round((sub-desc)*100)/100);',
+    '  var abEx=Math.max(0,parseFloat(document.getElementById("inpAbonoUsd").value)||0);',
+    '  var newTot=Math.round((INFO.totalUSD+add)*100)/100;',
+    '  var newSal=Math.max(0,Math.round((newTot-INFO.abonadoUSD-abEx)*100)/100);',
+    '  document.getElementById("lblAdd").textContent="+$"+add.toFixed(2);',
+    '  document.getElementById("lblNewTotal").textContent="$"+newTot.toFixed(2);',
+    '  document.getElementById("lblNewSaldo").textContent="Nuevo Saldo: $"+newSal.toFixed(2)+" USD";',
+    '}',
+    'function showErr(m){var el=document.getElementById("errBox");el.textContent=m;el.style.display="block";}',
+    'function guardar(){',
+    '  document.getElementById("errBox").style.display="none";',
+    '  if(!cart.length) return showErr("Agrega al menos 1 producto para sumar a esta cuenta.");',
+    '  var btn=document.getElementById("btnGuardar"); btn.disabled=true; btn.textContent="Actualizando...";',
+    '  google.script.run.withSuccessHandler(function(res){',
+    '    btn.disabled=false; btn.textContent="Unificar a Esta Venta";',
+    '    if(!res || res.status!=="success") return showErr((res&&res.message)||"No se pudo actualizar la venta.");',
+    '    var d=res.data;',
+    '    var wa="¡Hola "+d.cliente+"! Actualizamos tu cuenta abierta en MAVIKO.\\n\\n"',
+    '      +"Código: "+d.codigo_pedido+"\\n"',
+    '      +"Agregado: "+d.productosAgregados+" (+$"+Number(d.adicionalUSD).toFixed(2)+")\\n"',
+    '      +"Nuevo total unificado: $"+Number(d.nuevoTotalUSD).toFixed(2)+" USD\\n"',
+    '      +"Total abonado: $"+Number(d.abonadoUSD).toFixed(2)+" USD\\n"',
+    '      +"Nuevo saldo pendiente: $"+Number(d.saldoPendienteUSD).toFixed(2)+" USD";',
+    '    document.getElementById("formWrap").classList.add("hidden");',
+    '    var ok=document.getElementById("okBox");',
+    '    ok.innerHTML="<strong>✓ "+esc(res.message)+"</strong><br>"',
+    '      +"Total: $"+Number(d.totalAnteriorUSD).toFixed(2)+" → <strong>$"+Number(d.nuevoTotalUSD).toFixed(2)+" USD</strong> · Abonado: $"+Number(d.abonadoUSD).toFixed(2)+" · Saldo: <strong>$"+Number(d.saldoPendienteUSD).toFixed(2)+" USD</strong>"',
+    '      +"<br><label style=\\"margin-top:8px\\">Resumen actualizado para WhatsApp:</label><textarea id=\\"waTxt\\" class=\\"wa\\">"+esc(wa)+"</textarea>"',
+    '      +"<div class=\\"row-end\\"><button class=\\"btn btn-soft\\" onclick=\\"copyWa()\\">Copiar resumen</button><button class=\\"btn btn-dark\\" onclick=\\"google.script.host.close()\\">Cerrar</button></div>";',
+    '    ok.style.display="block";',
+    '  }).withFailureHandler(function(err){',
+    '    btn.disabled=false; btn.textContent="Unificar a Esta Venta";',
+    '    showErr(err&&err.message?err.message:"Error de conexión.");',
+    '  }).mavikoUiAgregarProductosVenta({',
+    '    codigo_pedido: INFO.codigo,',
+    '    items: cart,',
+    '    descuento_usd: parseFloat(document.getElementById("inpDesc").value)||0,',
+    '    abono_adicional_usd: parseFloat(document.getElementById("inpAbonoUsd").value)||0,',
+    '    monto_bs: parseFloat(document.getElementById("inpBs").value)||0,',
+    '    tasa_bcv: parseFloat(document.getElementById("inpTasa").value)||0,',
+    '    metodo_pago: document.getElementById("selMetodo").value,',
+    '    referencia: document.getElementById("inpRef").value.trim()',
+    '  });',
+    '}',
+    'function copyWa(){var t=document.getElementById("waTxt");t.select();document.execCommand("copy");}',
+    'init();renderCart();',
+    '</script></body></html>'
+  ].join('\n');
+
+  SpreadsheetApp.getUi().showModalDialog(
+    HtmlService.createHtmlOutput(html).setWidth(660).setHeight(650),
+    'MAVIKO · Sumar Producto(s) a Venta Abierta'
+  );
 }
 
 function mavikoAbrirModalVentaDirecta() {
