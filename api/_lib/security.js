@@ -9,7 +9,9 @@ const {
 } = require('./rateLimitStore');
 
 const SESSION_COOKIE_NAME = 'maviko_session';
+const STAFF_SESSION_COOKIE_NAME = 'maviko_staff_session';
 const DEFAULT_SESSION_TTL_SEC = 60 * 60 * 24 * 7; // 7 días
+const DEFAULT_STAFF_SESSION_TTL_SEC = 60 * 60 * 12; // 12 horas
 const MAX_BODY_BYTES = 32 * 1024; // 32 KB
 const MIN_SECRET_LENGTH = 32; // Corrección 8: mínimo unificado de 32 caracteres en Vercel y Apps Script
 
@@ -217,6 +219,96 @@ function buildClearSessionCookieHeader(isSecure = true) {
   return parts.join('; ');
 }
 
+function createStaffSessionToken(staffUser, secret, ttlSec = DEFAULT_STAFF_SESSION_TTL_SEC) {
+  if (!isValidSecret(secret)) {
+    const err = new Error(`SESSION_SECRET debe tener al menos ${MIN_SECRET_LENGTH} caracteres.`);
+    err.code = 'CONFIG_MISSING';
+    throw err;
+  }
+  const nowSec = Math.floor(Date.now() / 1000);
+  const role = String(staffUser?.role || 'VENDEDOR').toUpperCase() === 'ADMIN' ? 'ADMIN' : 'VENDEDOR';
+  const payloadObj = {
+    v: 2,
+    scope: 'staff',
+    jti: crypto.randomBytes(16).toString('hex'),
+    sub: String(staffUser?.username || '').trim().toLowerCase(),
+    name: String(staffUser?.nombre || staffUser?.name || staffUser?.username || '').trim().slice(0, 80),
+    vendedorId: String(staffUser?.vendedorId || staffUser?.username || '').trim().slice(0, 60),
+    role,
+    iat: nowSec,
+    exp: nowSec + ttlSec
+  };
+  const payloadB64 = Buffer.from(JSON.stringify(payloadObj), 'utf8').toString('base64url');
+  const sig = hmacSha256Hex(secret, `STAFF.${payloadB64}`);
+  return `${payloadB64}.${sig}`;
+}
+
+function verifyStaffSessionToken(token, secret) {
+  if (!token || typeof token !== 'string' || !isValidSecret(secret)) return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [payloadB64, sig] = parts;
+  const expected = hmacSha256Hex(secret, `STAFF.${payloadB64}`);
+  if (!timingSafeEqualStr(sig, expected)) return null;
+
+  try {
+    const decoded = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (
+      !decoded ||
+      decoded.v !== 2 ||
+      decoded.scope !== 'staff' ||
+      !decoded.sub ||
+      !['ADMIN', 'VENDEDOR'].includes(decoded.role) ||
+      typeof decoded.exp !== 'number'
+    ) {
+      return null;
+    }
+    if (nowSec >= decoded.exp) return null;
+    return decoded;
+  } catch {
+    return null;
+  }
+}
+
+function getAuthenticatedStaffSession(req, secret = process.env.SESSION_SECRET) {
+  const cookies = parseCookies(req);
+  const token = cookies[STAFF_SESSION_COOKIE_NAME];
+  return verifyStaffSessionToken(token, secret);
+}
+
+async function revokeStaffSessionFromRequest(req, secret = process.env.SESSION_SECRET, options = {}) {
+  const session = getAuthenticatedStaffSession(req, secret);
+  if (!session || !session.jti) return null;
+  const remainingMs = Math.max(60_000, (session.exp - Math.floor(Date.now() / 1000)) * 1000);
+  await markSessionRevoked(session.jti, remainingMs, options);
+  return session;
+}
+
+function buildStaffSessionCookieHeader(token, maxAgeSec = DEFAULT_STAFF_SESSION_TTL_SEC, isSecure = true) {
+  const parts = [
+    `${STAFF_SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    `Max-Age=${maxAgeSec}`
+  ];
+  if (isSecure) parts.push('Secure');
+  return parts.join('; ');
+}
+
+function buildClearStaffSessionCookieHeader(isSecure = true) {
+  const parts = [
+    `${STAFF_SESSION_COOKIE_NAME}=`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    'Max-Age=0'
+  ];
+  if (isSecure) parts.push('Secure');
+  return parts.join('; ');
+}
+
 function isRequestSecure(req) {
   const proto = req.headers?.['x-forwarded-proto'];
   if (proto === 'https') return true;
@@ -379,7 +471,9 @@ function verifyAdminAuthorization(req, adminSecret = process.env.ADMIN_API_SECRE
 
 module.exports = {
   SESSION_COOKIE_NAME,
+  STAFF_SESSION_COOKIE_NAME,
   DEFAULT_SESSION_TTL_SEC,
+  DEFAULT_STAFF_SESSION_TTL_SEC,
   MAX_BODY_BYTES,
   MIN_SECRET_LENGTH,
   isValidSecret,
@@ -401,6 +495,12 @@ module.exports = {
   isSessionRevoked,
   buildSessionCookieHeader,
   buildClearSessionCookieHeader,
+  createStaffSessionToken,
+  verifyStaffSessionToken,
+  getAuthenticatedStaffSession,
+  revokeStaffSessionFromRequest,
+  buildStaffSessionCookieHeader,
+  buildClearStaffSessionCookieHeader,
   isRequestSecure,
   checkAllowedOrigin,
   readJsonBody,

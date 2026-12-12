@@ -42,6 +42,7 @@ var SHEETS = {
   VENTAS: 'Registro_Ventas',
   ENCARGOS: 'Encargos_Web',
   ABONOS: 'Abonos_Pagos',
+  STAFF_USERS: 'Staff_Users',
   SUSCRIPTORES: 'Suscriptores',
   ABANDONADOS: 'Carritos_Abandonados',
   CUPONES: 'Cupones_VIP',
@@ -53,6 +54,18 @@ var SHEETS = {
   POINTS_LEDGER: 'Points_Ledger',
   AUDIT: 'Audit_Log'
 };
+
+var STAFF_USERS_HEADERS = [
+  'Username',
+  'Nombre',
+  'Vendedor_ID',
+  'Rol',
+  'Password_Hash',
+  'Password_Salt',
+  'Activo',
+  'Creado_ISO',
+  'Actualizado_ISO'
+];
 
 var ABONOS_PAGOS_HEADERS = [
   'ID_Abono',
@@ -127,7 +140,11 @@ var ADMIN_ACTIONS = {
   admin_verify_account_email: true,
   admin_create_direct_sale: true,
   admin_register_installment: true,
-  admin_add_items_to_order: true
+  admin_add_items_to_order: true,
+  admin_generate_receipt: true,
+  admin_list_orders: true,
+  admin_staff_login: true,
+  admin_staff_manage: true
 };
 
 // ======================== ENDPOINTS HTTP ========================
@@ -241,6 +258,14 @@ function doPost(e) {
         return handleAdminRegisterInstallment(payload);
       case 'admin_add_items_to_order':
         return handleAdminAddItemsToOrder(payload);
+      case 'admin_generate_receipt':
+        return handleAdminGenerateReceipt(payload);
+      case 'admin_list_orders':
+        return handleAdminListOrders(payload);
+      case 'admin_staff_login':
+        return handleAdminStaffLogin(payload);
+      case 'admin_staff_manage':
+        return handleAdminStaffManage(payload);
       default:
         return jsonOut('validation_error', 'Operación no soportada.');
     }
@@ -3648,6 +3673,334 @@ function handleAdminGenerateReceipt(p) {
   });
 }
 
+// ======================== STAFF USERS (RBAC PARA /admin) Y LISTADO OPERATIVO ========================
+
+function normalizeStaffUsername(raw) {
+  return String(raw || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]/g, '')
+    .slice(0, 40);
+}
+
+function generateStaffSalt() {
+  return sha256Hex('STAFF-SALT:' + Date.now() + ':' + Math.random()).slice(0, 32);
+}
+
+function hashStaffPassword(salt, password) {
+  return sha256Hex('MAVIKO-STAFF-V1:' + String(salt || '') + ':' + String(password || ''));
+}
+
+function handleAdminStaffLogin(p) {
+  var ss = getSpreadsheet();
+  var username = normalizeStaffUsername(p.username);
+  var password = String(p.password || '');
+  if (!username || password.length < 4) {
+    return jsonOut('unauthorized', 'Usuario o contraseña incorrectos.');
+  }
+
+  var sheet = ss.getSheetByName(SHEETS.STAFF_USERS);
+  if (!sheet || sheet.getLastRow() < 2) {
+    return jsonOut('unauthorized', 'Usuario o contraseña incorrectos.');
+  }
+
+  var rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, STAFF_USERS_HEADERS.length).getValues();
+  for (var i = 0; i < rows.length; i++) {
+    var rowUser = normalizeStaffUsername(rows[i][0]);
+    if (rowUser !== username) continue;
+
+    var activo = String(rows[i][6] || '').trim().toUpperCase();
+    if (activo !== 'SI' && activo !== 'TRUE' && activo !== '1') {
+      recordAudit(ss, 'STAFF_LOGIN_DISABLED', username, 'STAFF_API', 'Cuenta inactiva intentó iniciar sesión');
+      return jsonOut('unauthorized', 'Esta cuenta de equipo está desactivada.');
+    }
+
+    var storedHash = String(rows[i][4] || '').trim();
+    var salt = String(rows[i][5] || '').trim();
+    var expectedHash = hashStaffPassword(salt, password);
+    if (!storedHash || !salt || !constantTimeEquals(storedHash, expectedHash)) {
+      recordAudit(ss, 'STAFF_LOGIN_FAILED', username, 'STAFF_API', 'Credenciales inválidas');
+      return jsonOut('unauthorized', 'Usuario o contraseña incorrectos.');
+    }
+
+    var role = String(rows[i][3] || 'VENDEDOR').trim().toUpperCase() === 'ADMIN' ? 'ADMIN' : 'VENDEDOR';
+    var nombre = String(rows[i][1] || username).trim();
+    var vendedorId = String(rows[i][2] || nombre).trim();
+
+    recordAudit(ss, 'STAFF_LOGIN_OK', username, username, 'Rol: ' + role + ' | Vendedor: ' + vendedorId);
+    return jsonOut('success', 'Acceso autorizado.', {
+      username: rowUser,
+      nombre: nombre,
+      vendedorId: vendedorId,
+      role: role
+    });
+  }
+
+  recordAudit(ss, 'STAFF_LOGIN_FAILED', username, 'STAFF_API', 'Usuario no encontrado');
+  return jsonOut('unauthorized', 'Usuario o contraseña incorrectos.');
+}
+
+function handleAdminStaffManage(p) {
+  return withScriptLock(function () {
+    return _staffManageUnlocked(getSpreadsheet(), p);
+  });
+}
+
+function _staffManageUnlocked(ss, p) {
+  var op = String(p.operacion || 'list').trim().toLowerCase();
+  var operador = sanitizeCell(p.operador || 'ADMIN');
+  var sheet = getOrCreateAuxSheet(ss, SHEETS.STAFF_USERS, STAFF_USERS_HEADERS);
+
+  if (op === 'list') {
+    var out = [];
+    if (sheet.getLastRow() >= 2) {
+      var rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, STAFF_USERS_HEADERS.length).getValues();
+      for (var i = 0; i < rows.length; i++) {
+        var u = normalizeStaffUsername(rows[i][0]);
+        if (!u) continue;
+        out.push({
+          username: u,
+          nombre: String(rows[i][1] || u),
+          vendedorId: String(rows[i][2] || u),
+          role: String(rows[i][3] || 'VENDEDOR').trim().toUpperCase() === 'ADMIN' ? 'ADMIN' : 'VENDEDOR',
+          activo: String(rows[i][6] || '').trim().toUpperCase() === 'SI',
+          creadoIso: String(rows[i][7] || ''),
+          actualizadoIso: String(rows[i][8] || '')
+        });
+      }
+    }
+    return jsonOut('success', 'Usuarios de equipo consultados.', { users: out });
+  }
+
+  var username = normalizeStaffUsername(p.username);
+  if (!username || username.length < 3) {
+    return jsonOut('validation_error', 'El usuario debe tener al menos 3 caracteres (letras, números, punto o guion).');
+  }
+
+  var nowIso = nowCaracasIso();
+  var existingRow = -1;
+  var existingData = null;
+  if (sheet.getLastRow() >= 2) {
+    var allRows = sheet.getRange(2, 1, sheet.getLastRow() - 1, STAFF_USERS_HEADERS.length).getValues();
+    for (var r = 0; r < allRows.length; r++) {
+      if (normalizeStaffUsername(allRows[r][0]) === username) {
+        existingRow = r + 2;
+        existingData = allRows[r];
+        break;
+      }
+    }
+  }
+
+  if (op === 'toggle') {
+    if (existingRow === -1) {
+      return jsonOut('not_found', 'Usuario no encontrado: ' + username);
+    }
+    var nextActive = p.activo === true || String(p.activo || '').toUpperCase() === 'SI' ? 'SI' : 'NO';
+    sheet.getRange(existingRow, 7).setValue(nextActive);
+    sheet.getRange(existingRow, 9).setValue(nowIso);
+    SpreadsheetApp.flush();
+    recordAudit(ss, 'STAFF_USER_TOGGLED', username, operador, 'Activo -> ' + nextActive);
+    return jsonOut('success', 'Estado de ' + username + ' actualizado a ' + nextActive + '.', {
+      username: username,
+      activo: nextActive === 'SI'
+    });
+  }
+
+  if (op === 'upsert') {
+    var nombre = sanitizeCell(String(p.nombre || '').trim());
+    if (nombre.length < 2) {
+      return jsonOut('validation_error', 'Ingresa el nombre completo del usuario.');
+    }
+    var vendedorId = sanitizeCell(String(p.vendedor_id || nombre).trim().toUpperCase());
+    var role = String(p.role || 'VENDEDOR').trim().toUpperCase() === 'ADMIN' ? 'ADMIN' : 'VENDEDOR';
+    var password = String(p.password || '');
+    var activoStr = p.activo === false ? 'NO' : 'SI';
+
+    if (existingRow === -1) {
+      if (password.length < 6) {
+        return jsonOut('validation_error', 'La contraseña inicial debe tener al menos 6 caracteres.');
+      }
+      var newSalt = generateStaffSalt();
+      var newHash = hashStaffPassword(newSalt, password);
+      escribirEnPrimeraFilaVacia(sheet, [
+        username,
+        nombre,
+        vendedorId,
+        role,
+        newHash,
+        newSalt,
+        activoStr,
+        nowIso,
+        nowIso
+      ]);
+      recordAudit(ss, 'STAFF_USER_CREATED', username, operador, 'Rol: ' + role + ' | Vendedor_ID: ' + vendedorId);
+      return jsonOut('success', 'Usuario "' + username + '" (' + role + ') creado correctamente.', {
+        username: username,
+        nombre: nombre,
+        vendedorId: vendedorId,
+        role: role,
+        activo: activoStr === 'SI'
+      });
+    } else {
+      var hashToSave = String(existingData[4] || '');
+      var saltToSave = String(existingData[5] || '');
+      if (password) {
+        if (password.length < 6) {
+          return jsonOut('validation_error', 'La nueva contraseña debe tener al menos 6 caracteres.');
+        }
+        saltToSave = generateStaffSalt();
+        hashToSave = hashStaffPassword(saltToSave, password);
+      }
+      sheet
+        .getRange(existingRow, 1, 1, STAFF_USERS_HEADERS.length)
+        .setValues([[username, nombre, vendedorId, role, hashToSave, saltToSave, activoStr, existingData[7] || nowIso, nowIso]]);
+      SpreadsheetApp.flush();
+      recordAudit(
+        ss,
+        'STAFF_USER_UPDATED',
+        username,
+        operador,
+        'Rol: ' + role + ' | Vendedor_ID: ' + vendedorId + (password ? ' | Contraseña actualizada' : '')
+      );
+      return jsonOut('success', 'Usuario "' + username + '" actualizado correctamente.', {
+        username: username,
+        nombre: nombre,
+        vendedorId: vendedorId,
+        role: role,
+        activo: activoStr === 'SI'
+      });
+    }
+  }
+
+  return jsonOut('validation_error', 'Operación de usuario staff no válida.');
+}
+
+function handleAdminListOrders(p) {
+  var ss = getSpreadsheet();
+  var jti = String(p.session_jti || '').trim();
+  if (jti && isSessionJtiRevoked(ss, jti)) {
+    return jsonOut('unauthorized', 'Tu sesión fue cerrada o revocada. Inicia sesión nuevamente.');
+  }
+
+  var filterMode = String(p.filter || 'all').trim().toLowerCase(); // 'all' | 'open' | 'web_pending'
+  var query = String(p.q || '').trim().toLowerCase();
+  var limit = Math.min(200, Math.max(10, parseInt(p.limit, 10) || 100));
+  var includeCatalog = p.include_catalog !== false;
+
+  var abonosMap = getAbonosSummaryMapByOrder(ss);
+  var sheetV = ss.getSheetByName(SHEETS.VENTAS);
+  var orders = [];
+  var abiertasCount = 0;
+  var saldoPendienteTotalUSD = 0;
+  var webPendientesCount = 0;
+  var confirmadasCount = 0;
+
+  if (sheetV && sheetV.getLastRow() >= 2) {
+    var hm = getHeaderMap(sheetV);
+    var numCols = Math.max(hm.count, 17);
+    var rows = sheetV.getRange(2, 1, sheetV.getLastRow() - 1, numCols).getValues();
+
+    var colCod = findColIndex(hm, ['id_venta', 'codigo_pedido', 'codigo', 'id'], 0);
+    var colFecha = findColIndex(hm, ['fecha', 'fecha_hora'], 1);
+    var colCli = findColIndex(hm, ['cliente', 'nombre'], 2);
+    var colTel = findColIndex(hm, ['telefono', 'whatsapp', 'tel'], 3);
+    var colMet = findColIndex(hm, ['metodo_pago', 'metodo', 'pago'], 4);
+    var colRef = findColIndex(hm, ['referencia', 'ref', 'referencia_pago'], 5);
+    var colAg = findColIndex(hm, ['agencia_envio', 'agencia', 'envio'], 6);
+    var colDir = findColIndex(hm, ['direccion', 'destino'], 7);
+    var colTot = findColIndex(hm, ['total_usd', 'total', 'monto_usd'], 8);
+    var colProd = findColIndex(hm, ['productos', 'producto', 'detalle'], 11);
+    var colEst = findColIndex(hm, ['estado', 'estatus', 'status'], 12);
+    var colGui = findColIndex(hm, ['guia', 'numero_guia', 'tracking'], 13);
+    var colPts = findColIndex(hm, ['puntos', 'puntos_ganados'], 14);
+    var colVend = findColIndex(hm, ['vendedor', 'vendedor_id', 'canal'], 15);
+    var colAbon = findColIndex(hm, ['abonado_usd', 'total_abonado_usd', 'abonado'], -1);
+    var colSald = findColIndex(hm, ['saldo_pendiente_usd', 'saldo_pendiente', 'saldo'], -1);
+    var colLim = findColIndex(hm, ['fecha_limite', 'fecha_vencimiento_pago', 'limite_pago'], -1);
+    var colPdf = findColIndex(hm, ['recibo_pdf', 'comprobante_pdf', 'factura_pdf', 'pdf_url'], -1);
+
+    for (var i = rows.length - 1; i >= 0; i--) {
+      var r = rows[i];
+      var cod = String(r[colCod] || '').trim();
+      if (!cod) continue;
+      var codUp = cod.toUpperCase();
+      var estado = String(r[colEst] || 'Pendiente de pago').trim();
+      var totalNum = roundMoney2(parseMoney(r[colTot]));
+      var esConfirmado =
+        estado === 'Pago confirmado' ||
+        estado === 'En preparación' ||
+        estado === 'Enviado' ||
+        estado === 'Entregado';
+      var esCerrado = esConfirmado || estado === 'Cancelado' || estado === 'Reembolsado';
+
+      var abInfo = abonosMap[codUp] || { totalAbonadoUSD: 0, count: 0, historial: [] };
+      var rawAbon = colAbon !== -1 && colAbon < r.length && r[colAbon] !== '' && r[colAbon] !== null ? roundMoney2(parseMoney(r[colAbon])) : 0;
+      var abonadoNum = esConfirmado ? totalNum : roundMoney2(Math.max(abInfo.totalAbonadoUSD, rawAbon));
+      var saldoNum = esCerrado ? 0 : roundMoney2(Math.max(0, totalNum - abonadoNum));
+      var vendedorTxt = colVend < r.length ? String(r[colVend] || '').trim() : '';
+      var esWeb = vendedorTxt.toUpperCase() === 'WEB_VERIFICADA' || codUp.indexOf('MVK-VEN-') === 0;
+
+      if (!esCerrado) {
+        abiertasCount++;
+        saldoPendienteTotalUSD = roundMoney2(saldoPendienteTotalUSD + saldoNum);
+        if (esWeb) webPendientesCount++;
+      } else if (esConfirmado) {
+        confirmadasCount++;
+      }
+
+      if (filterMode === 'open' && esCerrado) continue;
+      if (filterMode === 'web_pending' && (esCerrado || !esWeb)) continue;
+
+      var cliente = String(r[colCli] || '').trim();
+      var telefono = String(r[colTel] || '').trim();
+      var productos = String(r[colProd] || '').trim();
+      if (query) {
+        var hay = (cod + ' ' + cliente + ' ' + telefono + ' ' + productos + ' ' + vendedorTxt).toLowerCase();
+        if (hay.indexOf(query) === -1) continue;
+      }
+
+      if (orders.length < limit) {
+        orders.push({
+          codigo: cod,
+          fecha: formatDateDisplayMaybe(r[colFecha]),
+          cliente: cliente,
+          telefono: telefono,
+          metodoPago: String(r[colMet] || '').trim(),
+          referencia: String(r[colRef] || '').trim(),
+          agencia: String(r[colAg] || '').trim(),
+          direccion: String(r[colDir] || '').trim(),
+          totalUSD: totalNum,
+          abonadoUSD: abonadoNum,
+          saldoPendienteUSD: saldoNum,
+          fechaLimite: colLim !== -1 && colLim < r.length ? formatYmdMaybe(r[colLim]) : '',
+          reciboPdfUrl: colPdf !== -1 && colPdf < r.length ? String(r[colPdf] || '').trim() : '',
+          productos: productos,
+          estado: estado,
+          guia: String(r[colGui] || '').trim(),
+          puntos: esConfirmado ? Math.max(0, parseInt(r[colPts] || 0, 10) || 0) : 0,
+          vendedor: vendedorTxt,
+          esWeb: esWeb,
+          esCerrado: esCerrado,
+          abonos: abInfo.historial
+        });
+      }
+    }
+  }
+
+  var catalog = includeCatalog ? mavikoObtenerCatalogoParaModal() : [];
+
+  return jsonOut('success', 'Listado operativo consultado.', {
+    summary: {
+      abiertasCount: abiertasCount,
+      saldoPendienteTotalUSD: saldoPendienteTotalUSD,
+      webPendientesCount: webPendientesCount,
+      confirmadasCount: confirmadasCount
+    },
+    orders: orders,
+    catalog: catalog
+  });
+}
+
 function _addItemsToOpenOrderUnlocked(ss, p) {
   var codigo = String(p.codigo_pedido || '').trim().toUpperCase();
   if (!codigo) {
@@ -4225,9 +4578,10 @@ function onOpen() {
       .addItem('Cancelar pedido de fila seleccionada (-Puntos / +Stock)', 'mavikoCancelarFilaSeleccionada')
       .addItem('Reembolsar pedido de fila seleccionada (-Puntos / +Stock)', 'mavikoReembolsarFilaSeleccionada')
       .addSeparator()
-      .addItem('1. Inicializar hojas auxiliares y Abonos (v2.3)', 'mavikoInicializarHojasAuxiliares')
+      .addItem('1. Inicializar hojas auxiliares, Abonos y Staff (v2.4)', 'mavikoInicializarHojasAuxiliares')
       .addItem('2. Migrar puntos históricos confirmados (idempotente)', 'mavikoEjecutarMigracionPuntos')
       .addItem('3. Vincular y verificar correo de cliente (OTP)', 'mavikoVincularCorreoCliente')
+      .addItem('4. Gestionar Usuarios Staff / Vendedores (/admin)', 'mavikoAbrirModalStaffUsers')
       .addToUi();
   } catch (e) {}
 }
@@ -4235,6 +4589,7 @@ function onOpen() {
 function mavikoInicializarHojasAuxiliares() {
   var ss = getSpreadsheet();
   getOrCreateAuxSheet(ss, SHEETS.ABONOS, ABONOS_PAGOS_HEADERS);
+  getOrCreateAuxSheet(ss, SHEETS.STAFF_USERS, STAFF_USERS_HEADERS);
   var sheetV = ss.getSheetByName(SHEETS.VENTAS);
   if (sheetV && sheetV.getLastRow() >= 1) {
     ensureRegistroVentasAbonoColumns(sheetV);
@@ -4251,7 +4606,7 @@ function mavikoInicializarHojasAuxiliares() {
   ]);
   getOrCreateAuxSheet(ss, SHEETS.AUDIT, ['Fecha_ISO', 'Accion', 'Entidad_ID', 'Operador', 'Detalle']);
   SpreadsheetApp.getUi().alert(
-    'Hojas auxiliares v2.3 verificadas/creadas (incluyendo Abonos_Pagos y columnas Abonado_USD / Saldo_Pendiente_USD / Fecha_Limite / Recibo_PDF en Registro_Ventas) sin alterar tus columnas A-Q.'
+    'Hojas auxiliares v2.4 verificadas/creadas (incluyendo Abonos_Pagos, Staff_Users y columnas Abonado_USD / Saldo_Pendiente_USD / Fecha_Limite / Recibo_PDF en Registro_Ventas) sin alterar tus columnas A-Q.'
   );
 }
 
@@ -5230,5 +5585,101 @@ function mavikoAbrirModalReciboFila() {
   SpreadsheetApp.getUi().showModalDialog(
     HtmlService.createHtmlOutput(modalHtml).setWidth(760).setHeight(660),
     'MAVIKO · Comprobante / Nota de Entrega'
+  );
+}
+
+function mavikoUiGestionarStaff(formData) {
+  var userEmail = 'SHEETS_ADMIN';
+  try {
+    userEmail = Session.getActiveUser().getEmail() || 'SHEETS_ADMIN';
+  } catch (e) {}
+  var payload = formData || {};
+  payload.operador = userEmail;
+  var res = handleAdminStaffManage(payload);
+  return JSON.parse(res.getContent());
+}
+
+function mavikoAbrirModalStaffUsers() {
+  var listRes = JSON.parse(handleAdminStaffManage({ operacion: 'list' }).getContent());
+  var users = (listRes.data && listRes.data.users) || [];
+  var html = [
+    '<!DOCTYPE html><html><head><base target="_top"><meta charset="utf-8">',
+    '<style>',
+    '*{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}',
+    'body{margin:0;padding:16px;background:#FAF8F5;color:#141413;font-size:13px}',
+    'h2{margin:0 0 4px;font-size:17px}.sub{margin:0 0 12px;color:#6B665E;font-size:12px}',
+    '.card{background:#fff;border:1px solid #E8E3DC;border-radius:14px;padding:12px 14px;margin-bottom:12px}',
+    '.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}',
+    'label{display:block;font-size:11px;font-weight:600;color:#6B665E;margin-bottom:3px}',
+    'input,select{width:100%;padding:7px 9px;border:1px solid #DDD6CC;border-radius:9px;font-size:12.5px;background:#FAF8F5}',
+    '.btn{padding:7px 14px;border-radius:999px;border:none;font-size:12px;font-weight:600;cursor:pointer}',
+    '.btn-accent{background:#B8532A;color:#fff}.btn-dark{background:#141413;color:#FAF8F5}.btn-soft{background:#F2EFE9;color:#141413;border:1px solid #E8E3DC}',
+    '.btn-sm{padding:4px 9px;font-size:11px}',
+    '.u-row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid #F2EFE9;font-size:12px}',
+    '.pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:10px;font-weight:700;background:#F2EFE9;color:#141413}',
+    '.pill-admin{background:#141413;color:#FAF8F5}.pill-off{background:#FEF2F2;color:#991B1B}',
+    '.msg{padding:8px 10px;border-radius:10px;font-size:12px;margin-bottom:10px;display:none}',
+    '</style></head><body>',
+    '<h2>Equipo y Vendedores · Panel /admin</h2>',
+    '<p class="sub">Crea usuarios para entrar en <strong>maviko-tienda.vercel.app/admin</strong> desde el celular. Las contraseñas se guardan cifradas (hash SHA-256 con salt).</p>',
+    '<div id="msgBox" class="msg"></div>',
+    '<div class="card">',
+    '  <div class="grid">',
+    '    <div><label>Usuario (login) *</label><input id="uUser" placeholder="Ej: genesis o maria"></div>',
+    '    <div><label>Nombre completo *</label><input id="uNom" placeholder="Ej: María López"></div>',
+    '  </div>',
+    '  <div class="grid" style="margin-top:8px">',
+    '    <div><label>Etiqueta Vendedor_ID</label><input id="uVend" placeholder="Ej: VEND_MARIA"></div>',
+    '    <div><label>Rol</label><select id="uRol"><option value="VENDEDOR">VENDEDOR (Ventas y Abonos)</option><option value="ADMIN">ADMIN (Control total)</option></select></div>',
+    '  </div>',
+    '  <div style="margin-top:8px"><label>Contraseña (mín. 6 caracteres; dejar vacía si solo editas nombre/rol)</label><input id="uPass" type="password" placeholder="••••••"></div>',
+    '  <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px">',
+    '    <button type="button" id="btnSave" class="btn btn-accent" onclick="guardar()">Guardar Usuario</button>',
+    '  </div>',
+    '</div>',
+    '<div class="card"><strong style="font-size:12px;color:#B8532A;text-transform:uppercase">Usuarios Registrados</strong><div id="uList" style="margin-top:6px"></div></div>',
+    '<div style="text-align:right"><button class="btn btn-dark" onclick="google.script.host.close()">Cerrar</button></div>',
+    '<script>',
+    'var USERS=' + mavikoSafeJsonForScript(users) + ';',
+    'function esc(s){return String(s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");}',
+    'function showMsg(t,ok){var m=document.getElementById("msgBox");m.textContent=t;m.style.background=ok?"#F0FDF4":"#FEF2F2";m.style.color=ok?"#166534":"#991B1B";m.style.display="block";}',
+    'function render(){',
+    '  var box=document.getElementById("uList");',
+    '  if(!USERS.length){box.innerHTML="<p style=\\"color:#6B665E;font-size:12px\\">Aún no has creado usuarios. Crea primero tu usuario ADMIN.</p>";return;}',
+    '  box.innerHTML=USERS.map(function(u){',
+    '    var rp = u.role==="ADMIN" ? "<span class=\\"pill pill-admin\\">ADMIN</span>" : "<span class=\\"pill\\">VENDEDOR</span>";',
+    '    var ap = u.activo ? "" : " <span class=\\"pill pill-off\\">Inactivo</span>";',
+    '    return "<div class=\\"u-row\\"><div><strong>"+esc(u.username)+"</strong> · "+esc(u.nombre)+" <span style=\\"color:#6B665E\\">("+esc(u.vendedorId)+")</span> "+rp+ap+"</div>"',
+    '      +"<button class=\\"btn btn-soft btn-sm\\" onclick=\\"toggle(\'"+esc(u.username)+"\',"+(!u.activo)+")\\">"+(u.activo?"Desactivar":"Activar")+"</button></div>";',
+    '  }).join("");',
+    '}',
+    'function reload(){google.script.run.withSuccessHandler(function(r){if(r&&r.data){USERS=r.data.users||[];render();}}).mavikoUiGestionarStaff({operacion:"list"});}',
+    'function guardar(){',
+    '  var b=document.getElementById("btnSave"); b.disabled=true; b.textContent="Guardando...";',
+    '  google.script.run.withSuccessHandler(function(r){',
+    '    b.disabled=false; b.textContent="Guardar Usuario";',
+    '    if(!r||r.status!=="success") return showMsg((r&&r.message)||"Error",false);',
+    '    showMsg("✓ "+r.message,true);',
+    '    document.getElementById("uPass").value="";',
+    '    reload();',
+    '  }).withFailureHandler(function(e){b.disabled=false;b.textContent="Guardar Usuario";showMsg(e.message||"Error",false);}).mavikoUiGestionarStaff({',
+    '    operacion:"upsert",',
+    '    username:document.getElementById("uUser").value.trim(),',
+    '    nombre:document.getElementById("uNom").value.trim(),',
+    '    vendedor_id:document.getElementById("uVend").value.trim(),',
+    '    role:document.getElementById("uRol").value,',
+    '    password:document.getElementById("uPass").value',
+    '  });',
+    '}',
+    'function toggle(u,next){',
+    '  google.script.run.withSuccessHandler(function(r){showMsg(r.message||"Listo",r.status==="success");reload();}).mavikoUiGestionarStaff({operacion:"toggle",username:u,activo:next});',
+    '}',
+    'render();',
+    '</script></body></html>'
+  ].join('\n');
+
+  SpreadsheetApp.getUi().showModalDialog(
+    HtmlService.createHtmlOutput(html).setWidth(580).setHeight(560),
+    'MAVIKO · Usuarios Staff (/admin)'
   );
 }

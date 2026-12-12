@@ -92,9 +92,10 @@
 
 ---
 
-## 2. Hojas Auxiliares de Seguridad, Abonos e Integridad (Creadas con 1 clic desde `MAVIKO Admin`)
+## 2. Hojas Auxiliares de Seguridad, Abonos, Staff e Integridad (Creadas con 1 clic desde `MAVIKO Admin`)
 
 1. **`Abonos_Pagos`** *(nueva en v2.3 — Ventas Directas y Abonos)*: `ID_Abono`, `ID_Venta`, `Fecha`, `Cliente`, `Telefono`, `Metodo_Pago`, `Monto_USD`, `Monto_BS`, `Tasa_BCV`, `Referencia`, `Recibido_Por`, `Nota`. Libro inmutable de cada abono recibido (1 fila = 1 abono) que alimenta `Registro_Ventas`, el cierre automático de saldo y el progreso visible en *Mi Cuenta · Pedidos*.
+2. **`Staff_Users`** *(nueva en v2.4 — Panel Privado `/admin`)*: `Username`, `Nombre`, `Vendedor_ID`, `Rol` (`ADMIN` | `VENDEDOR`), `Password_Hash` (SHA-256 con salt, nunca texto plano), `Password_Salt`, `Activo` (`SI` | `NO`), `Creado_ISO`, `Actualizado_ISO`. Control de acceso RBAC para administradora y vendedoras desde el celular.
 2. **`OTP_Sessions`**: `Telefono_Norm`, `OTP_Hash`, `OTP_Salt`, `Expires_At_ISO`, `Attempts`, `Max_Attempts`, `Used`, `Created_At_ISO`.
 3. **`Account_Bindings`** *(nueva en v2.2 — Corrección 1)*: `Telefono_Norm`, `Email`, `Verificado` (`SI` / `NO`), `Verificado_Por`, `Fecha_Verificacion_ISO`, `Motivo`. Fuente confiable que vincula cada teléfono con su correo verificado para envío de OTP.
 4. **`Revoked_Sessions`** *(nueva en v2.2 — Corrección 1)*: `JTI`, `Telefono_Norm`, `Expires_At_ISO`, `Revoked_At_ISO`. Respaldo persistente de sesiones revocadas al cerrar sesión (`logout`).

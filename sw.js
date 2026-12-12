@@ -1,4 +1,4 @@
-const CACHE_NAME = 'maviko-cache-v34';
+const CACHE_NAME = 'maviko-cache-v35';
 const ASSETS_TO_CACHE = [
   '/',
   '/tailwind.min.css',
@@ -51,8 +51,8 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Regla 9.6: NUNCA cachear endpoints /api/* ni respuestas privadas/autenticadas
-  if (url.pathname.startsWith('/api/')) return;
+  // Regla 9.6: NUNCA cachear endpoints /api/*, panel privado /admin ni respuestas privadas/autenticadas
+  if (url.pathname.startsWith('/api/') || url.pathname === '/admin' || url.pathname.startsWith('/admin.')) return;
   if (event.request.headers && event.request.headers.get('Authorization')) return;
 
   // Para imágenes estáticas locales: Stale-While-Revalidate

@@ -28,6 +28,7 @@ const { callAppsScript } = require('../api/_lib/appsScriptClient');
 
 const catalogApi = require('../api/catalog');
 const paymentMethodsApi = require('../api/payment-methods');
+const staffApi = require('../api/staff');
 const ordersApi = require('../api/orders');
 const couponsApi = require('../api/coupons');
 const vipApi = require('../api/vip');
@@ -182,7 +183,8 @@ function buildTestSuite() {
         fetchAuthoritativeBCVRate: fetchBcv
       }),
       account: accountApi.createHandler({ callAppsScript: callBackend, getEnv: () => TEST_ENV }),
-      admin: adminApi.createHandler({ callAppsScript: callBackend, getEnv: () => TEST_ENV })
+      admin: adminApi.createHandler({ callAppsScript: callBackend, getEnv: () => TEST_ENV }),
+      staff: staffApi.createHandler({ callAppsScript: callBackend, getEnv: () => TEST_ENV })
     }
   };
 }
@@ -2539,4 +2541,183 @@ test('Plantilla Sheets (v2.3.1): escribirEnPrimeraFilaVacia inserta en fila 3 au
   abSheet._rows[1][2] = new Date('2026-12-10T21:41:00-04:00');
   const abInfo = runtime.sandbox.getAbonosForOrder(runtime.sandbox.getSpreadsheet(), codigo);
   assert.equal(abInfo.historial[0].fecha, '10/12/2026 21:41');
+});
+
+// ======================== PANEL PRIVADO /admin + RBAC (v2.4) ==========================
+
+test('Panel /admin & RBAC (v2.4): aislamiento de cookies, hash de contraseñas, permisos ADMIN vs VENDEDOR, anti-suplantación de vendedor y revocación de sesión al salir', async () => {
+  const { runtime, handlers } = buildTestSuite();
+
+  // 1. Acceso sin sesión a GET /api/staff -> 401
+  const rNoAuth = createMockRes();
+  await handlers.staff(createMockReq({ method: 'GET' }), rNoAuth);
+  assert.equal(rNoAuth.statusCode, 401);
+
+  // 2. Cookie de cliente (maviko_session) NO puede acceder a /api/staff -> 401
+  const customerToken = createSessionToken('4121234567', TEST_ENV.SESSION_SECRET);
+  const rCustCookie = createMockRes();
+  await handlers.staff(
+    createMockReq({ method: 'GET', headers: { cookie: `maviko_session=${customerToken}; maviko_staff_session=${customerToken}` } }),
+    rCustCookie
+  );
+  assert.equal(rCustCookie.statusCode, 401, 'Una cookie de cliente jamás debe autenticarse como staff');
+
+  // 3. Crear usuario ADMIN (genesis) y usuario VENDEDOR (maria) en Staff_Users (contraseñas hasheadas con salt)
+  const createAdminRes = JSON.parse(
+    runtime.sandbox.handleAdminStaffManage({
+      operacion: 'upsert',
+      username: 'genesis',
+      nombre: 'Genesis Contreras',
+      vendedor_id: 'ADMIN_GENESIS',
+      role: 'ADMIN',
+      password: 'ClaveSeguraAdmin2026!',
+      operador: 'SHEETS_ADMIN'
+    }).getContent()
+  );
+  assert.equal(createAdminRes.status, 'success');
+
+  const createSellerRes = JSON.parse(
+    runtime.sandbox.handleAdminStaffManage({
+      operacion: 'upsert',
+      username: 'maria',
+      nombre: 'María López',
+      vendedor_id: 'VEND_MARIA',
+      role: 'VENDEDOR',
+      password: 'ClaveVendedora123',
+      operador: 'SHEETS_ADMIN'
+    }).getContent()
+  );
+  assert.equal(createSellerRes.status, 'success');
+
+  // Verificar que Staff_Users NUNCA guarda contraseñas en texto plano
+  const staffRows = runtime.sheets.get('Staff_Users')._rows;
+  assert.equal(staffRows.length, 3);
+  assert.notEqual(staffRows[1][4], 'ClaveSeguraAdmin2026!');
+  assert.equal(staffRows[1][4].length, 64, 'Password_Hash debe ser SHA-256 hex');
+  assert.equal(staffRows[1][5].length, 32, 'Password_Salt debe tener 32 hex chars');
+
+  // 4. Login de VENDEDOR (maria) -> cookie HttpOnly maviko_staff_session
+  const rLoginSeller = createMockRes();
+  await handlers.staff(
+    createMockReq({
+      method: 'POST',
+      ip: '198.51.100.70',
+      body: { action: 'login', username: 'maria', password: 'ClaveVendedora123' }
+    }),
+    rLoginSeller
+  );
+  assert.equal(rLoginSeller.statusCode, 200);
+  const sellerCookieHdr = rLoginSeller.headers['set-cookie'];
+  assert.match(sellerCookieHdr, /maviko_staff_session=/);
+  assert.match(sellerCookieHdr, /HttpOnly/);
+  const sellerCookie = sellerCookieHdr.split(';')[0];
+
+  // 5. VENDEDOR crea venta directa intentando suplantar otro vendedor -> el servidor FORZA VEND_MARIA
+  const rSellerSale = createMockRes();
+  await handlers.staff(
+    createMockReq({
+      method: 'POST',
+      ip: '198.51.100.70',
+      headers: { cookie: sellerCookie },
+      body: {
+        action: 'create_direct_sale',
+        cliente: 'Clienta POS Móvil',
+        telefono: '0412-6667788',
+        vendedor: 'OTRO_VENDEDOR_FALSO',
+        metodo_pago: 'Pago Móvil',
+        abono_inicial_usd: 20,
+        items: [{ id: 'NK-AF1-01', talla: '40', cantidad: 1, precio_usd: 85, descontar_stock: true }]
+      }
+    }),
+    rSellerSale
+  );
+  assert.equal(rSellerSale.statusCode, 200);
+  const posCode = rSellerSale.json().data.codigo_pedido;
+  const ventasRows = runtime.sheets.get('Registro_Ventas')._rows;
+  assert.equal(ventasRows[1][15], 'VEND_MARIA', 'Un VENDEDOR no puede suplantar el vendedor_id de otro');
+
+  // 6. VENDEDOR intenta acciones exclusivas de ADMIN (cancelar, confirmar pago, gestionar equipo) -> 403
+  for (const forbidden of [
+    { action: 'cancel_order', codigo_pedido: posCode },
+    { action: 'confirm_payment', codigo_pedido: posCode },
+    { action: 'refund_order', codigo_pedido: posCode },
+    { action: 'manage_staff', operacion: 'list' }
+  ]) {
+    const rForb = createMockRes();
+    await handlers.staff(
+      createMockReq({ method: 'POST', ip: '198.51.100.70', headers: { cookie: sellerCookie }, body: forbidden }),
+      rForb
+    );
+    assert.equal(rForb.statusCode, 403, `VENDEDOR no debe poder ejecutar ${forbidden.action}`);
+  }
+
+  // 7. VENDEDOR SÍ puede registrar abono y liquidar + generar PDF
+  const rSellerAb = createMockRes();
+  await handlers.staff(
+    createMockReq({
+      method: 'POST',
+      ip: '198.51.100.70',
+      headers: { cookie: sellerCookie },
+      body: { action: 'register_installment', codigo_pedido: posCode, monto_usd: 65, metodo_pago: 'Zelle', referencia: 'Z-POS' }
+    }),
+    rSellerAb
+  );
+  assert.equal(rSellerAb.statusCode, 200);
+  assert.equal(rSellerAb.json().data.estado, 'Pago confirmado');
+  assert.match(rSellerAb.json().data.reciboPdfUrl, /^https:\/\/drive\.google\.com/);
+
+  // 8. Login de ADMIN (genesis) -> puede listar pedidos, ver equipo y desactivar a maria
+  const rLoginAdmin = createMockRes();
+  await handlers.staff(
+    createMockReq({
+      method: 'POST',
+      ip: '198.51.100.71',
+      body: { action: 'login', username: 'genesis', password: 'ClaveSeguraAdmin2026!' }
+    }),
+    rLoginAdmin
+  );
+  assert.equal(rLoginAdmin.statusCode, 200);
+  const adminCookie = rLoginAdmin.headers['set-cookie'].split(';')[0];
+
+  const rList = createMockRes();
+  await handlers.staff(createMockReq({ method: 'GET', headers: { cookie: adminCookie } }), rList);
+  assert.equal(rList.statusCode, 200);
+  assert.equal(rList.json().data.orders.length, 1);
+  assert.ok(rList.json().data.catalog.length >= 3);
+
+  const rDisable = createMockRes();
+  await handlers.staff(
+    createMockReq({
+      method: 'POST',
+      ip: '198.51.100.71',
+      headers: { cookie: adminCookie },
+      body: { action: 'manage_staff', operacion: 'toggle', username: 'maria', activo: false }
+    }),
+    rDisable
+  );
+  assert.equal(rDisable.statusCode, 200);
+
+  // María desactivada ya no puede iniciar sesión
+  const rBlockedLogin = createMockRes();
+  await handlers.staff(
+    createMockReq({
+      method: 'POST',
+      ip: '198.51.100.72',
+      body: { action: 'login', username: 'maria', password: 'ClaveVendedora123' }
+    }),
+    rBlockedLogin
+  );
+  assert.equal(rBlockedLogin.statusCode, 401);
+
+  // 9. Logout revoca la sesión de ADMIN inmediatamente (reusar cookie -> 401)
+  const rLogout = createMockRes();
+  await handlers.staff(
+    createMockReq({ method: 'POST', headers: { cookie: adminCookie }, body: { action: 'logout' } }),
+    rLogout
+  );
+  assert.equal(rLogout.statusCode, 200);
+
+  const rAfterLogout = createMockRes();
+  await handlers.staff(createMockReq({ method: 'GET', headers: { cookie: adminCookie } }), rAfterLogout);
+  assert.equal(rAfterLogout.statusCode, 401, 'Una sesión de equipo cerrada jamás debe seguir funcionando');
 });
