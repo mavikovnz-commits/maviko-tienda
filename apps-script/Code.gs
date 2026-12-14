@@ -3555,54 +3555,55 @@ function buildReceiptHtml(data) {
   }
 
   return [
-    '<!DOCTYPE html><html><head><meta charset="utf-8">',
+    '<!DOCTYPE html><html><head><meta charset="utf-8" />',
     '<style>',
-    'body{font-family:Helvetica,Arial,sans-serif;color:#141413;background:#FFFFFF;margin:0;padding:28px 32px;font-size:12px;line-height:1.45}',
-    '.wrap{max-width:700px;margin:0 auto;border:1px solid #E8E3DC;border-radius:14px;overflow:hidden}',
-    '.hdr{background:#141413;color:#FAF8F5;padding:22px 26px;display:flex;justify-content:space-between;align-items:center}',
+    'body{font-family:Helvetica,Arial,sans-serif;color:#141413;background:#FFFFFF;margin:0;padding:24px 28px;font-size:12px;line-height:1.45}',
+    '.wrap{max-width:700px;margin:0 auto;border:1px solid #E8E3DC}',
+    '.hdr{width:100%;border-collapse:collapse;background:#141413;color:#FAF8F5}',
+    '.hdr td{padding:20px 24px;vertical-align:middle}',
     '.brand{font-size:24px;letter-spacing:0.18em;font-weight:700;margin:0}',
     '.brand-sub{font-size:10px;letter-spacing:0.12em;color:#E2B097;text-transform:uppercase;margin-top:4px}',
-    '.body{padding:22px 26px}',
+    '.body{padding:20px 24px}',
     '.pill{display:inline-block;padding:5px 12px;border-radius:999px;font-size:10px;font-weight:700;letter-spacing:0.06em;color:#FAF8F5;background:' +
       badgeBg +
       '}',
-    '.meta{width:100%;border-collapse:collapse;margin-bottom:18px;background:#FAF8F5;border:1px solid #E8E3DC;border-radius:10px}',
-    '.meta td{padding:8px 12px;font-size:11.5px;vertical-align:top}',
+    '.meta{width:100%;border-collapse:collapse;margin-bottom:16px;background:#FAF8F5;border:1px solid #E8E3DC}',
+    '.meta td{padding:9px 12px;font-size:11.5px;vertical-align:top}',
     '.sec-title{font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#B8532A;margin:16px 0 8px}',
     'table.grid{width:100%;border-collapse:collapse;border:1px solid #E8E3DC}',
     'table.grid th{background:#F2EFE9;color:#141413;font-size:10.5px;text-transform:uppercase;letter-spacing:0.05em;padding:8px 10px;text-align:left;border-bottom:1px solid #E8E3DC}',
-    '.totals{width:280px;margin-left:auto;margin-top:14px;border-collapse:collapse}',
+    '.totals{width:300px;margin-left:auto;margin-top:14px;border-collapse:collapse}',
     '.totals td{padding:5px 8px;font-size:12px}',
     '.totals .grand td{border-top:2px solid #141413;padding-top:8px;font-size:14px;font-weight:700}',
-    '.ftr{background:#FAF8F5;border-top:1px solid #E8E3DC;padding:14px 26px;font-size:10.5px;color:#6B665E;text-align:center}',
+    '.ftr{background:#FAF8F5;border-top:1px solid #E8E3DC;padding:14px 24px;font-size:10.5px;color:#6B665E;text-align:center}',
     '</style></head><body>',
     '<div class="wrap">',
-    '  <div class="hdr">',
-    '    <div><div class="brand">MAVIKO</div><div class="brand-sub">' + docSubtitle + '</div></div>',
-    '    <div style="text-align:right"><div style="font-family:monospace;font-size:13px;font-weight:700">' +
+    '  <table class="hdr"><tr>',
+    '    <td><div class="brand">MAVIKO</div><div class="brand-sub">' + docSubtitle + '</div></td>',
+    '    <td style="text-align:right"><div style="font-family:monospace;font-size:13px;font-weight:700">' +
       escapeHtmlReceipt(data.codigo) +
       '</div><div style="font-size:10.5px;color:#E2B097;margin-top:3px">Emitido: ' +
       escapeHtmlReceipt(data.fechaEmision) +
-      '</div></div>',
-    '  </div>',
+      '</div></td>',
+    '  </tr></table>',
     '  <div class="body">',
-    '    <div style="margin-bottom:14px;display:flex;justify-content:space-between;align-items:center">',
-    '      <span class="pill">' + badgeTxt + '</span>',
-    '      <span style="font-size:11px;color:#6B665E">Estado: <strong>' + escapeHtmlReceipt(data.estado) + '</strong></span>',
-    '    </div>',
+    '    <table style="width:100%;border-collapse:collapse;margin-bottom:14px"><tr>',
+    '      <td><span class="pill">' + badgeTxt + '</span></td>',
+    '      <td style="text-align:right;font-size:11px;color:#6B665E">Estado: <strong>' + escapeHtmlReceipt(data.estado) + '</strong></td>',
+    '    </tr></table>',
     '    <table class="meta"><tr>',
     '      <td style="width:50%"><strong>Cliente:</strong> ' +
       escapeHtmlReceipt(data.cliente) +
-      '<br><strong>WhatsApp:</strong> ' +
+      '<br /><strong>WhatsApp:</strong> ' +
       escapeHtmlReceipt(data.telefono || 'No registrado') +
-      '<br><strong>Fecha compra:</strong> ' +
+      '<br /><strong>Fecha compra:</strong> ' +
       escapeHtmlReceipt(data.fecha || data.fechaEmision) +
       '</td>',
     '      <td style="width:50%"><strong>Entrega:</strong> ' +
       escapeHtmlReceipt(data.agencia || 'Retiro en Tienda') +
-      '<br><strong>Dirección:</strong> ' +
+      '<br /><strong>Dirección:</strong> ' +
       escapeHtmlReceipt(data.direccion || 'Retiro en Tienda') +
-      (data.fechaLimite ? '<br><strong>Fecha límite:</strong> ' + escapeHtmlReceipt(data.fechaLimite) : '') +
+      (data.fechaLimite ? '<br /><strong>Fecha límite:</strong> ' + escapeHtmlReceipt(data.fechaLimite) : '') +
       '</td>',
     '    </tr></table>',
     '    <div class="sec-title">Detalle de Productos</div>',
@@ -3642,7 +3643,7 @@ function buildReceiptHtml(data) {
       : '',
     '    </table>',
     '  </div>',
-    '  <div class="ftr">Comprobante comercial / Nota de entrega emitida por MAVIKO para control y respaldo de tu compra.<br>Este documento no sustituye una factura fiscal. ¡Gracias por elegir MAVIKO!</div>',
+    '  <div class="ftr">Comprobante comercial / Nota de entrega emitida por MAVIKO para control y respaldo de tu compra.<br />Este documento no sustituye una factura fiscal. ¡Gracias por elegir MAVIKO!</div>',
     '</div></body></html>'
   ].join('\n');
 }
@@ -3721,40 +3722,55 @@ function _generateAndSaveReceiptPdfUnlocked(ss, codigoPedido, opts) {
       .slice(0, 28) +
     '.pdf';
 
+  var warning = '';
   if (typeof Utilities !== 'undefined' && typeof Utilities.newBlob === 'function') {
     var needBlob = options.saveToDrive !== false || options.includeBase64 === true;
     var blob = null;
     if (needBlob) {
-      blob = Utilities.newBlob(html, 'text/html', fileName.replace(/\.pdf$/i, '.html')).getAs('application/pdf');
-      blob.setName(fileName);
+      try {
+        blob = Utilities.newBlob(html, 'text/html', fileName.replace(/\.pdf$/i, '.html')).getAs('application/pdf');
+        blob.setName(fileName);
+      } catch (pdfConvErr) {
+        warning = 'PDF conversion warning: ' + pdfConvErr.message;
+        Logger.log('MAVIKO PDF conversion error (' + data.codigo + '): ' + pdfConvErr.message);
+      }
     }
 
     if (options.includeBase64 === true && blob && typeof Utilities.base64Encode === 'function' && typeof blob.getBytes === 'function') {
-      pdfBase64 = Utilities.base64Encode(blob.getBytes());
+      try {
+        pdfBase64 = Utilities.base64Encode(blob.getBytes());
+      } catch (b64Err) {
+        Logger.log('MAVIKO PDF base64 error: ' + b64Err.message);
+      }
     }
 
     if (options.saveToDrive !== false && blob && typeof DriveApp !== 'undefined') {
-      var folder = getOrCreateReceiptsFolder();
-      if (folder) {
-        var file = folder.createFile(blob);
-        pdfUrl = file.getUrl();
+      try {
+        var folder = getOrCreateReceiptsFolder();
+        if (folder) {
+          var file = folder.createFile(blob);
+          pdfUrl = file.getUrl();
 
-        // Guardar link del PDF en la columna Recibo_PDF (al final de Registro_Ventas, sin mover A..Q)
-        for (var i = 0; i < data.matches.length; i++) {
-          var m = data.matches[i];
-          if (m.sheetName === SHEETS.VENTAS) {
-            var cols = ensureRegistroVentasAbonoColumns(m.sheet);
-            m.sheet.getRange(m.rowNumber, cols.colReciboPdf + 1).setValue(pdfUrl);
+          // Guardar link del PDF en la columna Recibo_PDF (al final de Registro_Ventas, sin mover A..Q)
+          for (var i = 0; i < data.matches.length; i++) {
+            var m = data.matches[i];
+            if (m.sheetName === SHEETS.VENTAS) {
+              var cols = ensureRegistroVentasAbonoColumns(m.sheet);
+              m.sheet.getRange(m.rowNumber, cols.colReciboPdf + 1).setValue(pdfUrl);
+            }
           }
+          SpreadsheetApp.flush();
+          recordAudit(
+            ss,
+            'RECEIPT_PDF_ARCHIVED',
+            data.codigo,
+            String(options.operador || 'SHEETS_ADMIN'),
+            'Archivo: ' + fileName + ' | Carpeta: ' + MAVIKO_RECEIPTS_FOLDER_NAME
+          );
         }
-        SpreadsheetApp.flush();
-        recordAudit(
-          ss,
-          'RECEIPT_PDF_ARCHIVED',
-          data.codigo,
-          String(options.operador || 'SHEETS_ADMIN'),
-          'Archivo: ' + fileName + ' | Carpeta: ' + MAVIKO_RECEIPTS_FOLDER_NAME
-        );
+      } catch (driveErr) {
+        warning = (warning ? warning + ' | ' : '') + 'Drive warning: ' + driveErr.message;
+        Logger.log('MAVIKO Drive archive error (' + data.codigo + '): ' + driveErr.message);
       }
     }
   }
@@ -3768,6 +3784,7 @@ function _generateAndSaveReceiptPdfUnlocked(ss, codigoPedido, opts) {
     fileName: fileName,
     pdfUrl: pdfUrl,
     pdfBase64: pdfBase64,
+    warning: warning,
     html: html,
     data: data
   };
@@ -3791,6 +3808,12 @@ function handleAdminGenerateReceipt(p) {
     };
     if (res.pdfBase64) {
       outData.pdfBase64 = res.pdfBase64;
+    } else if (res.html) {
+      // Respaldo imprimible si la conversión PDF o Drive fallaron temporalmente
+      outData.receiptHtml = res.html;
+    }
+    if (res.warning) {
+      outData.warning = res.warning;
     }
     return jsonOut('success', 'Comprobante PDF generado correctamente.', outData);
   });

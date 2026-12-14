@@ -163,10 +163,23 @@
     }
     if (r.data?.pdfBase64) {
       triggerBase64PdfDownload(r.data.pdfBase64, r.data.fileName || `MAVIKO_${code}.pdf`);
-      showToast('✓ PDF descargado y guardado en MAVIKO_Recibos. Ya puedes adjuntarlo en WhatsApp.');
+      showToast(
+        r.data.pdfUrl
+          ? '✓ PDF descargado y guardado en MAVIKO_Recibos. Ya puedes adjuntarlo en WhatsApp.'
+          : '✓ PDF descargado a tu dispositivo. Ya puedes adjuntarlo en WhatsApp.'
+      );
     } else if (r.data?.pdfUrl) {
       window.open(r.data.pdfUrl, '_blank', 'noopener,noreferrer');
       showToast('Recibo PDF archivado en MAVIKO_Recibos.');
+    } else if (r.data?.receiptHtml) {
+      const win = window.open('', '_blank', 'noopener');
+      if (win) {
+        win.document.open();
+        win.document.write(r.data.receiptHtml);
+        win.document.close();
+        setTimeout(() => { try { win.print(); } catch {} }, 350);
+      }
+      showToast('Comprobante abierto listo para Guardar como PDF.');
     }
     syncPanel({ skipCatalog: true });
     return r.data;
