@@ -2885,4 +2885,7 @@ test('PDF WhatsApp v2.4.2: genera PDF descargable (base64) desde apartado $0 con
   assert.match(decoded, /Nota de Apartado/);
   assert.match(decoded, /Bs\. 3000\.00/);
   assert.match(decoded, /Tasa BCV: 50\.00/);
+  assert.match(decoded, /data:image\/png;base64,/);
+  assert.match(decoded, /Georgia/);
+  assert.match(decoded, /border-bottom:2px solid #B8532A/);
 });
