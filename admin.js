@@ -12,8 +12,16 @@
     filter: 'open',
     searchQ: '',
     tasaBCV: 0,
-    staffUsers: []
+    staffUsers: [],
+    pendingSaleRequestId: null
   };
+
+  function generateRequestId() {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return 'pos_' + crypto.randomUUID().replace(/-/g, '').slice(0, 24);
+    }
+    return 'pos_' + Date.now() + '_' + Math.random().toString(36).slice(2, 12);
+  }
 
   const $ = (id) => document.getElementById(id);
 
@@ -66,12 +74,12 @@
 
   async function loadBcvRate() {
     try {
-      const r = await fetch('/api/catalog', { cache: 'no-store' });
+      const r = await fetch('/api/catalog?only=bcv', { cache: 'no-store' });
       const j = await r.json();
-      const tasa = Number(j?.data?.tasaBCV || 0);
+      const tasa = Number(j?.data?.bcv?.rate || j?.data?.tasaBCV || 0);
       if (tasa > 0) {
         STATE.tasaBCV = tasa;
-        if ($('posTasa') && !$('posTasa').value) {
+        if ($('posTasa') && !Number($('posTasa').value)) {
           $('posTasa').value = tasa.toFixed(2);
         }
       }
@@ -229,11 +237,17 @@
     }
 
     const btn = $('btnSubmitSale');
+    if (btn.disabled) return;
     btn.disabled = true;
     btn.textContent = 'Registrando venta...';
 
+    if (!STATE.pendingSaleRequestId) {
+      STATE.pendingSaleRequestId = generateRequestId();
+    }
+
     const payload = {
       action: 'create_direct_sale',
+      request_id: STATE.pendingSaleRequestId,
       cliente,
       telefono: $('posTel').value.trim(),
       agencia_envio: $('posAgencia').value,
@@ -244,7 +258,7 @@
       fecha_limite: $('posFechaLim').value,
       descuento_usd: parseFloat($('posDesc').value) || 0,
       envio_usd: parseFloat($('posEnvio').value) || 0,
-      tasa_bcv: parseFloat($('posTasa').value) || 0,
+      tasa_bcv: parseFloat($('posTasa').value) || STATE.tasaBCV || 0,
       monto_bs: parseFloat($('posBs').value) || 0,
       abono_inicial_usd: parseFloat($('posAbonoUsd').value) || 0,
       nota: $('posNota').value.trim(),
@@ -258,8 +272,13 @@
     if (!res.ok) {
       $('posError').textContent = res.message || 'No se pudo registrar la venta.';
       $('posError').classList.remove('hidden');
+      if (res.status === 400) {
+        STATE.pendingSaleRequestId = null;
+      }
       return;
     }
+
+    STATE.pendingSaleRequestId = null;
 
     const d = res.data;
     const waText =
@@ -792,6 +811,7 @@
   $('btnAddCatItem').onclick = () => {
     const p = STATE.filteredCatalog[parseInt($('posSelProd').value, 10)];
     if (!p) return showToast('Selecciona un producto válido.');
+    STATE.pendingSaleRequestId = null;
     STATE.cart.push({
       id: p.id,
       nombre: p.nombre,
@@ -807,6 +827,7 @@
     const nom = $('posManNom').value.trim();
     const pr = parseFloat($('posManPrecio').value);
     if (!nom || !(pr > 0)) return showToast('Indica nombre y precio USD.');
+    STATE.pendingSaleRequestId = null;
     STATE.cart.push({ id: '', nombre: nom, talla: $('posManTalla').value.trim(), cantidad: 1, precio_usd: pr, descontar_stock: false });
     $('posManNom').value = '';
     $('posManTalla').value = '';
@@ -817,6 +838,7 @@
   $('posCartList').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-rm-cart]');
     if (!btn) return;
+    STATE.pendingSaleRequestId = null;
     STATE.cart.splice(Number(btn.dataset.rmCart), 1);
     renderPosCart();
   });

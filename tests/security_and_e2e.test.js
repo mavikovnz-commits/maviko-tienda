@@ -184,7 +184,11 @@ function buildTestSuite() {
       }),
       account: accountApi.createHandler({ callAppsScript: callBackend, getEnv: () => TEST_ENV }),
       admin: adminApi.createHandler({ callAppsScript: callBackend, getEnv: () => TEST_ENV }),
-      staff: staffApi.createHandler({ callAppsScript: callBackend, getEnv: () => TEST_ENV })
+      staff: staffApi.createHandler({
+        callAppsScript: callBackend,
+        fetchAuthoritativeBCVRate: fetchBcv,
+        getEnv: () => TEST_ENV
+      })
     }
   };
 }
@@ -2720,4 +2724,105 @@ test('Panel /admin & RBAC (v2.4): aislamiento de cookies, hash de contraseñas, 
   const rAfterLogout = createMockRes();
   await handlers.staff(createMockReq({ method: 'GET', headers: { cookie: adminCookie } }), rAfterLogout);
   assert.equal(rAfterLogout.statusCode, 401, 'Una sesión de equipo cerrada jamás debe seguir funcionando');
+});
+
+test('Auditoría v2.4.1: idempotencia en create_direct_sale evita duplicados, auto-tasa BCV en servidor, protección de comision_usd, estado alias "Pendiente por verificar pago" y limpieza de reservas huérfanas', async () => {
+  const { runtime, handlers } = buildTestSuite();
+  const ventasSheet = runtime.sheets.get('Registro_Ventas');
+  // Simular encabezado real de producción en Col Q = comision_usd
+  ventasSheet._rows[0][16] = 'comision_usd';
+
+  // Crear ADMIN y hacer login
+  runtime.sandbox.handleAdminStaffManage({
+    operacion: 'upsert',
+    username: 'genesis',
+    nombre: 'Genesis',
+    vendedor_id: 'ADMIN_GENESIS',
+    role: 'ADMIN',
+    password: 'ClaveAudit2026!',
+    operador: 'SHEETS_ADMIN'
+  });
+  const rLogin = createMockRes();
+  await handlers.staff(
+    createMockReq({ method: 'POST', ip: '198.51.100.80', body: { action: 'login', username: 'genesis', password: 'ClaveAudit2026!' } }),
+    rLogin
+  );
+  const cookie = rLogin.headers['set-cookie'].split(';')[0];
+
+  // 1. Enviar misma venta 2 veces con el mismo request_id y tasa_bcv=0 -> servidor inyecta BCV (50) y NO duplica la venta ni el stock
+  const saleBody = {
+    action: 'create_direct_sale',
+    request_id: 'pos_retry_idempotency_test_01',
+    cliente: 'Noris Audit',
+    telefono: '0416-2359105',
+    metodo_pago: 'Pago Móvil',
+    descuento_usd: 10,
+    abono_inicial_usd: 0,
+    items: [{ id: 'NK-AF1-01', talla: '40', cantidad: 1, precio_usd: 85, descontar_stock: true }]
+  };
+
+  const r1 = createMockRes();
+  await handlers.staff(createMockReq({ method: 'POST', ip: '198.51.100.80', headers: { cookie }, body: saleBody }), r1);
+  assert.equal(r1.statusCode, 200);
+  const code1 = r1.json().data.codigo_pedido;
+
+  const r2 = createMockRes();
+  await handlers.staff(createMockReq({ method: 'POST', ip: '198.51.100.80', headers: { cookie }, body: saleBody }), r2);
+  assert.equal(r2.statusCode, 200);
+  assert.equal(r2.json().data.codigo_pedido, code1, 'Reintento con mismo request_id debe devolver la misma venta sin duplicar');
+  assert.equal(r2.json().data.idempotentReplay, true);
+  assert.equal(ventasSheet._rows.length, 2, 'Solo debe existir 1 fila en Registro_Ventas');
+  assert.equal(runtime.sheets.get('Catalogo_Web')._rows[1][5], '40:1, 41:0', 'No debe descontar doble stock');
+
+  // Verificar auto-tasa BCV (50) -> Total_USD=75, Total_BS=3750, Tasa_BCV=50, y Col Q (comision_usd) intacta sin texto
+  assert.equal(ventasSheet._rows[1][8], 75);
+  assert.equal(ventasSheet._rows[1][9], 3750);
+  assert.equal(ventasSheet._rows[1][10], 50);
+  assert.equal(ventasSheet._rows[1][16], '', 'Nunca escribir texto de descuento/notas dentro de comision_usd');
+  assert.equal(ventasSheet._rows[0][21], 'Notas_Venta');
+  assert.match(String(ventasSheet._rows[1][21]), /Desc: -\$10\.00/);
+
+  // 2. Compatibilidad con estado heredado "Pendiente por verificar pago"
+  ventasSheet._rows[1][12] = 'Pendiente por verificar pago';
+  const rAb = createMockRes();
+  await handlers.staff(
+    createMockReq({
+      method: 'POST',
+      ip: '198.51.100.80',
+      headers: { cookie },
+      body: { action: 'register_installment', codigo_pedido: code1, monto_usd: 25, metodo_pago: 'Pago Móvil' }
+    }),
+    rAb
+  );
+  assert.equal(rAb.statusCode, 200, 'Debe aceptar abonos sobre filas en "Pendiente por verificar pago"');
+  assert.equal(rAb.json().data.saldoPendienteUSD, 50);
+
+  // 3. Limpieza de reservas huérfanas: crear 2da venta, borrarla "a mano" de Registro_Ventas y correr limpieza -> restaura stock sin tocar la 1ra venta
+  const rOrphan = createMockRes();
+  await handlers.staff(
+    createMockReq({
+      method: 'POST',
+      ip: '198.51.100.80',
+      headers: { cookie },
+      body: {
+        action: 'create_direct_sale',
+        cliente: 'Borrado Manual',
+        abono_inicial_usd: 0,
+        items: [{ id: 'LAST-UNIT-01', talla: 'Única', cantidad: 1, precio_usd: 60, descontar_stock: true }]
+      }
+    }),
+    rOrphan
+  );
+  assert.equal(rOrphan.statusCode, 200);
+  const orphanCode = rOrphan.json().data.codigo_pedido;
+  assert.equal(runtime.sheets.get('Catalogo_Web')._rows[3][5], 'Única:0');
+
+  // Simular borrado manual de la fila 3 de Registro_Ventas
+  ventasSheet._rows.splice(2, 1);
+
+  const clean = runtime.sandbox._cleanupOrphanReservationsUnlocked(runtime.sandbox.getSpreadsheet(), 'AUDIT_TEST');
+  assert.deepEqual(Array.from(clean.orphanOrders), [orphanCode]);
+  assert.equal(clean.restoredUnits, 1);
+  assert.equal(runtime.sheets.get('Catalogo_Web')._rows[3][5], 'Única:1', 'Debe restaurar el stock de la fila borrada a mano');
+  assert.equal(runtime.sheets.get('Catalogo_Web')._rows[1][5], '40:1, 41:0', 'NO debe tocar la reserva válida de la venta vigente');
 });

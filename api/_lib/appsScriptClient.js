@@ -7,7 +7,7 @@ async function callAppsScript(action, payload = {}, options = {}) {
   const bridgeSecret = options.bridgeSecret || process.env.APPS_SCRIPT_BRIDGE_SECRET;
   const adminSecret = options.adminSecret || null;
   const fetchImpl = options.fetchImpl || fetch;
-  const timeoutMs = options.timeoutMs || 15000;
+  const timeoutMs = options.timeoutMs || 25000;
 
   if (!webhookUrl) {
     const err = new Error('APPS_SCRIPT_WEBHOOK_URL no está configurada en las variables de entorno.');

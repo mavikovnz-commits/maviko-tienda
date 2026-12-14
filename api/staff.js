@@ -23,8 +23,10 @@ const {
   cleanText,
   sanitizeForSheet,
   isValidOrderCode,
+  isValidRequestId,
   formatCaracasTimestamp
 } = require('./_lib/validation');
+const { fetchAuthoritativeBCVRate } = require('./_lib/catalog');
 const { callAppsScript } = require('./_lib/appsScriptClient');
 
 const SELLER_ALLOWED_ACTIONS = new Set([
@@ -61,6 +63,7 @@ function mapBackendHttpStatus(status) {
 
 function createHandler(deps = {}) {
   const callBackend = deps.callAppsScript || callAppsScript;
+  const getBcvRate = deps.fetchAuthoritativeBCVRate || fetchAuthoritativeBCVRate;
   const getEnv = deps.getEnv || (() => process.env);
   const fetchImpl = deps.fetchImpl || fetch;
 
@@ -335,9 +338,21 @@ function createHandler(deps = {}) {
       }));
       payload.descuento_usd = Number(body?.descuento_usd || 0);
       payload.envio_usd = Number(body?.envio_usd || 0);
-      payload.tasa_bcv = Number(body?.tasa_bcv || 0);
+      let tasaBcvVal = Number(body?.tasa_bcv || 0);
+      if (!(tasaBcvVal > 0)) {
+        try {
+          const bcvRes = await getBcvRate();
+          if (bcvRes && Number(bcvRes.rate) > 0) {
+            tasaBcvVal = Math.round(Number(bcvRes.rate) * 100) / 100;
+          }
+        } catch {}
+      }
+      payload.tasa_bcv = tasaBcvVal;
       payload.monto_bs = Number(body?.monto_bs || 0);
       payload.abono_inicial_usd = Number(body?.abono_inicial_usd || 0);
+      if (body?.request_id && isValidRequestId(cleanText(body.request_id, 64))) {
+        payload.request_id = cleanText(body.request_id, 64);
+      }
       payload.metodo_pago = sanitizeForSheet(body?.metodo_pago || 'Efectivo / Divisas', 50);
       payload.referencia = sanitizeForSheet(body?.referencia || '', 60);
       payload.agencia_envio = sanitizeForSheet(body?.agencia_envio || 'Retiro en Tienda', 60);
@@ -445,7 +460,15 @@ function createHandler(deps = {}) {
       return sendJson(res, 200, 'success', backendRes.message || 'Operación completada.', backendRes.data || null);
     } catch (err) {
       safeLogError(`api/staff:${action}`, err);
-      return sendJson(res, 502, 'server_error', 'Error ejecutando la operación en el servidor.');
+      const isTimeout = err?.name === 'AbortError';
+      return sendJson(
+        res,
+        isTimeout ? 504 : 502,
+        'server_error',
+        isTimeout
+          ? 'Google Sheets tardó más de lo esperado. Revisa "Ventas y Abonos" antes de reintentar (si reintentas, la protección contra duplicados evitará crear dos ventas).'
+          : 'Error ejecutando la operación en el servidor.'
+      );
     }
   };
 }

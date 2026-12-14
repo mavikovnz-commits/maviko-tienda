@@ -98,6 +98,7 @@ var ORDER_STATES = [
 // Corrección 5: Matriz estricta de transiciones de estado válidas
 var ALLOWED_STATE_TRANSITIONS = {
   'Pendiente de pago': ['Pago reportado', 'Pago en revisión', 'Pago parcial', 'Pago confirmado', 'Cancelado'],
+  'Pendiente por verificar pago': ['Pago reportado', 'Pago en revisión', 'Pago parcial', 'Pago confirmado', 'Cancelado'],
   'Pago reportado': ['Pago en revisión', 'Pago parcial', 'Pago confirmado', 'Cancelado'],
   'Pago en revisión': ['Pago parcial', 'Pago confirmado', 'Cancelado'],
   'Pago parcial': ['Pago parcial', 'Pago confirmado', 'Cancelado', 'Reembolsado'],
@@ -572,7 +573,7 @@ function findColIndex(headerMap, aliases, fallbackIdx) {
   return fallbackIdx !== undefined ? fallbackIdx : -1;
 }
 
-function escribirEnPrimeraFilaVacia(sheet, rowValues) {
+function escribirEnPrimeraFilaVacia(sheet, rowValues, opts) {
   if (!sheet) {
     throw new Error('Hoja destino inválida.');
   }
@@ -593,10 +594,11 @@ function escribirEnPrimeraFilaVacia(sheet, rowValues) {
   }
 
   sheet.getRange(targetRow, 1, 1, cleanRow.length).setValues([cleanRow]);
-  SpreadsheetApp.flush();
-
-  if (sheet.getLastRow() < targetRow) {
-    throw new Error('No se pudo confirmar la escritura en la hoja ' + sheet.getName());
+  if (!(opts && opts.skipFlush)) {
+    SpreadsheetApp.flush();
+    if (sheet.getLastRow() < targetRow) {
+      throw new Error('No se pudo confirmar la escritura en la hoja ' + sheet.getName());
+    }
   }
   return targetRow;
 }
@@ -1072,18 +1074,23 @@ function _reserveInventoryUnlocked(ss, codigoPedido, itemsInmediata, opts) {
       SpreadsheetApp.flush();
     }
 
-    for (var eIdx = 0; eIdx < reservationEntries.length; eIdx++) {
-      var entry = reservationEntries[eIdx];
-      escribirEnPrimeraFilaVacia(resSheet, [
-        codigoPedido,
-        entry.id,
-        entry.nombre,
-        entry.talla,
-        entry.cantidad,
-        'RESERVADO',
-        nowIso,
-        nowIso
-      ]);
+    if (reservationEntries.length > 0) {
+      var resMatrix = [];
+      for (var eIdx = 0; eIdx < reservationEntries.length; eIdx++) {
+        var entry = reservationEntries[eIdx];
+        resMatrix.push([
+          sanitizeCell(codigoPedido),
+          sanitizeCell(entry.id),
+          sanitizeCell(entry.nombre),
+          sanitizeCell(entry.talla),
+          entry.cantidad,
+          'RESERVADO',
+          nowIso,
+          nowIso
+        ]);
+      }
+      var resStartRow = Math.max(2, resSheet.getLastRow() + 1);
+      resSheet.getRange(resStartRow, 1, resMatrix.length, resMatrix[0].length).setValues(resMatrix);
     }
     return { ok: true, reservedCount: reservationEntries.length };
   } catch (err) {
@@ -2422,6 +2429,9 @@ function ensureRegistroVentasAbonoColumns(sheetVentas) {
   var colSaldo = findColIndex(hm, ['saldo_pendiente_usd', 'saldo_pendiente', 'saldo'], -1);
   var colFechaLim = findColIndex(hm, ['fecha_limite', 'fecha_vencimiento_pago', 'limite_pago'], -1);
   var colReciboPdf = findColIndex(hm, ['recibo_pdf', 'comprobante_pdf', 'factura_pdf', 'pdf_url'], -1);
+  var colNotas = findColIndex(hm, ['notas_venta', 'notas_directa', 'observaciones_venta'], -1);
+  var colQHeader = hm.headers && hm.headers.length > 16 ? normalizeHeader(hm.headers[16]) : '';
+  var colQIsComision = colQHeader === 'comision_usd' || colQHeader === 'comision';
 
   var nextCol = Math.max(17, sheetVentas.getLastColumn());
   if (colAbonado === -1) {
@@ -2444,11 +2454,18 @@ function ensureRegistroVentasAbonoColumns(sheetVentas) {
     colReciboPdf = nextCol;
     nextCol++;
   }
+  if (colQIsComision && colNotas === -1) {
+    sheetVentas.getRange(1, nextCol + 1).setValue('Notas_Venta');
+    colNotas = nextCol;
+    nextCol++;
+  }
   return {
     colAbonado: colAbonado,
     colSaldo: colSaldo,
     colFechaLimite: colFechaLim,
-    colReciboPdf: colReciboPdf
+    colReciboPdf: colReciboPdf,
+    colNotas: colNotas,
+    colQIsComision: colQIsComision
   };
 }
 
@@ -2903,6 +2920,35 @@ function _confirmPaymentUnlocked(ss, p) {
 function _createDirectSaleUnlocked(ss, p) {
   var sheetVentas = getSheetStrict(ss, SHEETS.VENTAS);
   var operador = sanitizeCell(p.operador || 'SHEETS_ADMIN');
+  var requestId = String(p.request_id || '').trim();
+  if (requestId) {
+    var existingIdem = findIdempotencyRecord(ss, requestId);
+    if (existingIdem && existingIdem.processStatus === 'COMPLETED' && existingIdem.codigoPedido) {
+      var prevMatches = findAllOrderRowsAcrossSheets(ss, existingIdem.codigoPedido);
+      if (prevMatches.length > 0) {
+        var pm = prevMatches[0];
+        var pBal = _computeOrderPaidAndBalance(ss, existingIdem.codigoPedido, prevMatches);
+        return jsonOut('success', 'Venta directa ya registrada previamente (' + existingIdem.codigoPedido + ').', {
+          codigo_pedido: existingIdem.codigoPedido,
+          idempotentReplay: true,
+          fecha: pm.fecha || '',
+          cliente: pm.cliente || '',
+          telefonoDisplay: pm.telefono || '',
+          productos: pm.productos || '',
+          totalUSD: pBal.totalUSD,
+          abonadoUSD: pBal.abonadoUSD,
+          saldoPendienteUSD: pBal.saldoPendienteUSD,
+          fechaLimite: pm.fechaLimite || '',
+          estado: pm.estado,
+          pagadoCompleto: pBal.saldoPendienteUSD <= 0.009 || pm.estado === 'Pago confirmado',
+          stockReservado: 0,
+          puntosAcreditados: pm.puntos || 0,
+          reciboPdfUrl: pm.reciboPdfUrl || ''
+        });
+      }
+    }
+  }
+
   var cliente = sanitizeCell(String(p.cliente || '').trim());
   if (cliente.length < 2) {
     return jsonOut('validation_error', 'Ingresa el nombre del cliente (mínimo 2 caracteres).');
@@ -3042,41 +3088,53 @@ function _createDirectSaleUnlocked(ss, p) {
     stockReservado = stockRes.reservedCount || itemsConStock.length;
   }
 
-  // 2. Asegurar columnas de seguimiento al final de Registro_Ventas (R, S, T sin mover A..Q)
+  // 2. Asegurar columnas de seguimiento al final de Registro_Ventas (R..V sin mover A..Q)
   var abonoCols = ensureRegistroVentasAbonoColumns(sheetVentas);
   var estadoInicial = pagadoCompleto ? 'Pendiente de pago' : abonoInicialUSD > 0 ? 'Pago parcial' : 'Pendiente de pago';
-  var notasColQ = [];
-  if (descuentoUSD > 0) notasColQ.push('Desc: -$' + descuentoUSD.toFixed(2));
-  if (envioUSD > 0) notasColQ.push('Envío: +$' + envioUSD.toFixed(2));
-  if (nota) notasColQ.push(nota);
+  var notasArr = [];
+  if (descuentoUSD > 0) notasArr.push('Desc: -$' + descuentoUSD.toFixed(2));
+  if (envioUSD > 0) notasArr.push('Envío: +$' + envioUSD.toFixed(2));
+  if (nota) notasArr.push(nota);
+  var notasTexto = sanitizeCell(notasArr.join(' | '));
   var productosTexto = descripcionPartes.join(' | ');
 
-  var rowVentas = [
-    codigoPedido,
-    fechaDisplay,
-    cliente,
-    telDisplay,
-    metodoPago,
-    referencia,
-    agenciaEnvio,
-    direccion,
-    totalUSD,
-    totalBS,
-    tasaBCV,
-    sanitizeCell(productosTexto),
-    estadoInicial,
-    '',
-    0,
-    vendedor,
-    sanitizeCell(notasColQ.join(' | '))
-  ];
+  // Construir la fila completa en 1 solo setValues (evita 4 escrituras separadas + múltiples flush)
+  var maxColIdx = Math.max(
+    16,
+    abonoCols.colAbonado,
+    abonoCols.colSaldo,
+    abonoCols.colFechaLimite,
+    abonoCols.colNotas !== -1 ? abonoCols.colNotas : 16
+  );
+  var rowVentas = new Array(maxColIdx + 1);
+  for (var z = 0; z < rowVentas.length; z++) rowVentas[z] = '';
 
-  var filaDestino = escribirEnPrimeraFilaVacia(sheetVentas, rowVentas);
-  sheetVentas.getRange(filaDestino, abonoCols.colAbonado + 1).setValue(abonoInicialUSD);
-  sheetVentas.getRange(filaDestino, abonoCols.colSaldo + 1).setValue(saldoPendienteUSD);
-  if (fechaLimite) {
-    sheetVentas.getRange(filaDestino, abonoCols.colFechaLimite + 1).setValue(fechaLimite);
+  rowVentas[0] = codigoPedido;
+  rowVentas[1] = fechaDisplay;
+  rowVentas[2] = cliente;
+  rowVentas[3] = telDisplay;
+  rowVentas[4] = metodoPago;
+  rowVentas[5] = referencia;
+  rowVentas[6] = agenciaEnvio;
+  rowVentas[7] = direccion;
+  rowVentas[8] = totalUSD;
+  rowVentas[9] = totalBS;
+  rowVentas[10] = tasaBCV;
+  rowVentas[11] = sanitizeCell(productosTexto);
+  rowVentas[12] = estadoInicial;
+  rowVentas[13] = '';
+  rowVentas[14] = 0;
+  rowVentas[15] = vendedor;
+  // Si Col Q es comision_usd (numérica), nunca escribir texto allí; guardar notas en Notas_Venta (Col V)
+  rowVentas[16] = abonoCols.colQIsComision ? '' : notasTexto;
+  rowVentas[abonoCols.colAbonado] = abonoInicialUSD;
+  rowVentas[abonoCols.colSaldo] = saldoPendienteUSD;
+  if (fechaLimite) rowVentas[abonoCols.colFechaLimite] = fechaLimite;
+  if (abonoCols.colQIsComision && abonoCols.colNotas !== -1 && notasTexto) {
+    rowVentas[abonoCols.colNotas] = notasTexto;
   }
+
+  escribirEnPrimeraFilaVacia(sheetVentas, rowVentas, { skipFlush: true });
 
   // 3. Registrar el abono inicial en Abonos_Pagos si abonoInicialUSD > 0
   var idAbono = '';
@@ -3084,20 +3142,24 @@ function _createDirectSaleUnlocked(ss, p) {
     var abonosSheet = getOrCreateAuxSheet(ss, SHEETS.ABONOS, ABONOS_PAGOS_HEADERS);
     idAbono = generateAbonoCode(ss);
     var notaAbono = pagadoCompleto ? (nota || 'Pago completo (100%)') : (nota || 'Abono inicial');
-    escribirEnPrimeraFilaVacia(abonosSheet, [
-      idAbono,
-      codigoPedido,
-      fechaDisplay,
-      cliente,
-      telDisplay,
-      metodoPago,
-      abonoInicialUSD,
-      montoBsAbono,
-      tasaBCV,
-      referencia,
-      operador,
-      sanitizeCell(notaAbono)
-    ]);
+    escribirEnPrimeraFilaVacia(
+      abonosSheet,
+      [
+        idAbono,
+        codigoPedido,
+        fechaDisplay,
+        cliente,
+        telDisplay,
+        metodoPago,
+        abonoInicialUSD,
+        montoBsAbono,
+        tasaBCV,
+        referencia,
+        operador,
+        sanitizeCell(notaAbono)
+      ],
+      { skipFlush: true }
+    );
   }
 
   // 4. Si se pagó 100% al instante, confirmar pago, consolidar stock, acreditar puntos VIP y archivar recibo PDF
@@ -3105,6 +3167,7 @@ function _createDirectSaleUnlocked(ss, p) {
   var estadoFinal = estadoInicial;
   var reciboPdfUrl = '';
   if (pagadoCompleto) {
+    SpreadsheetApp.flush();
     var confRes = JSON.parse(
       _confirmPaymentUnlocked(ss, {
         codigo_pedido: codigoPedido,
@@ -3119,6 +3182,23 @@ function _createDirectSaleUnlocked(ss, p) {
     reciboPdfUrl = String((confRes.data && confRes.data.reciboPdfUrl) || '');
   } else {
     SpreadsheetApp.flush();
+  }
+
+  if (requestId) {
+    try {
+      upsertIdempotencyRecord(ss, -1, false, {
+        requestId: requestId,
+        payloadHash: sha256Hex(codigoPedido + ':' + totalUSD),
+        codigoPedido: codigoPedido,
+        orderState: estadoFinal,
+        processStatus: 'COMPLETED',
+        stagesJson: JSON.stringify({ stock: stockReservado > 0, ventas: true, abono: abonoInicialUSD > 0 }),
+        telefonoNorm: telNorm,
+        fechaIso: nowCaracasIso()
+      });
+    } catch (idemErr) {
+      Logger.log('Direct sale idempotency write warning: ' + idemErr.message);
+    }
   }
 
   recordAudit(
@@ -4020,7 +4100,7 @@ function _addItemsToOpenOrderUnlocked(ss, p) {
     return jsonOut('not_found', 'Venta no encontrada en Registro_Ventas: ' + codigo);
   }
 
-  var openStates = ['Pendiente de pago', 'Pago reportado', 'Pago en revisión', 'Pago parcial'];
+  var openStates = ['Pendiente de pago', 'Pendiente por verificar pago', 'Pago reportado', 'Pago en revisión', 'Pago parcial'];
   if (openStates.indexOf(ventaMatch.estado) === -1) {
     return jsonOut(
       'validation_error',
@@ -4582,6 +4662,7 @@ function onOpen() {
       .addItem('2. Migrar puntos históricos confirmados (idempotente)', 'mavikoEjecutarMigracionPuntos')
       .addItem('3. Vincular y verificar correo de cliente (OTP)', 'mavikoVincularCorreoCliente')
       .addItem('4. Gestionar Usuarios Staff / Vendedores (/admin)', 'mavikoAbrirModalStaffUsers')
+      .addItem('5. Limpiar reservas huérfanas de stock', 'mavikoLimpiarReservasHuerfanas')
       .addToUi();
   } catch (e) {}
 }
@@ -4835,7 +4916,7 @@ function mavikoAbrirModalAgregarProductos() {
     ui.alert(info.message);
     return;
   }
-  var openStates = ['Pendiente de pago', 'Pago reportado', 'Pago en revisión', 'Pago parcial'];
+  var openStates = ['Pendiente de pago', 'Pendiente por verificar pago', 'Pago reportado', 'Pago en revisión', 'Pago parcial'];
   if (openStates.indexOf(info.estado) === -1) {
     ui.alert(
       'La venta ' +
@@ -5682,4 +5763,103 @@ function mavikoAbrirModalStaffUsers() {
     HtmlService.createHtmlOutput(html).setWidth(580).setHeight(560),
     'MAVIKO · Usuarios Staff (/admin)'
   );
+}
+
+/**
+ * Libera reservas activas ("RESERVADO") en Inventory_Reservations cuyo Codigo_Pedido
+ * ya no existe en Registro_Ventas ni Encargos_Web (p. ej. tras borrar filas duplicadas a mano).
+ * Restaura automáticamente el stock en Catalogo_Web respetando fórmulas intactas.
+ */
+function _cleanupOrphanReservationsUnlocked(ss, operador) {
+  var resSheet = ss.getSheetByName(SHEETS.INVENTORY_RESERVATIONS);
+  if (!resSheet || resSheet.getLastRow() < 2) {
+    return { orphanOrders: [], releasedRows: 0, restoredUnits: 0 };
+  }
+
+  var existingCodes = {};
+  var sheetV = ss.getSheetByName(SHEETS.VENTAS);
+  if (sheetV && sheetV.getLastRow() >= 2) {
+    var colCodV = findColIndex(getHeaderMap(sheetV), ['id_venta', 'codigo_pedido', 'codigo', 'id'], 0);
+    var vVals = sheetV.getRange(2, colCodV + 1, sheetV.getLastRow() - 1, 1).getValues();
+    for (var i = 0; i < vVals.length; i++) {
+      var vc = String(vVals[i][0] || '').trim().toUpperCase();
+      if (vc) existingCodes[vc] = true;
+    }
+  }
+  var sheetE = ss.getSheetByName(SHEETS.ENCARGOS);
+  if (sheetE && sheetE.getLastRow() >= 2) {
+    var colCodE = findColIndex(getHeaderMap(sheetE), ['codigo_pedido', 'id_encargo', 'codigo'], 12);
+    if (colCodE < sheetE.getLastColumn()) {
+      var eVals = sheetE.getRange(2, colCodE + 1, sheetE.getLastRow() - 1, 1).getValues();
+      for (var j = 0; j < eVals.length; j++) {
+        var ec = String(eVals[j][0] || '').trim().toUpperCase();
+        if (ec) existingCodes[ec] = true;
+      }
+    }
+  }
+
+  var resRows = resSheet.getRange(2, 1, resSheet.getLastRow() - 1, 6).getValues();
+  var orphanMap = {};
+  var orphanOrders = [];
+  var releasedRows = 0;
+  for (var r = 0; r < resRows.length; r++) {
+    var st = String(resRows[r][5] || '').trim().toUpperCase();
+    if (st !== 'RESERVADO') continue;
+    var cod = String(resRows[r][0] || '').trim().toUpperCase();
+    if (!cod || existingCodes[cod]) continue;
+    releasedRows++;
+    if (!orphanMap[cod]) {
+      orphanMap[cod] = true;
+      orphanOrders.push(cod);
+    }
+  }
+
+  var restoredUnits = 0;
+  for (var k = 0; k < orphanOrders.length; k++) {
+    restoredUnits += _releaseInventoryUnlocked(ss, orphanOrders[k]);
+  }
+
+  if (orphanOrders.length > 0) {
+    recordAudit(
+      ss,
+      'CLEANUP_ORPHAN_RESERVATIONS',
+      'INVENTORY',
+      String(operador || 'SHEETS_ADMIN'),
+      'Pedidos huérfanos liberados (' + orphanOrders.length + '): ' + orphanOrders.join(', ') + ' | Unidades restauradas: ' + restoredUnits
+    );
+  }
+
+  return {
+    orphanOrders: orphanOrders,
+    releasedRows: releasedRows,
+    restoredUnits: restoredUnits
+  };
+}
+
+function mavikoLimpiarReservasHuerfanas() {
+  var ui = SpreadsheetApp.getUi();
+  var userEmail = 'SHEETS_ADMIN';
+  try {
+    userEmail = Session.getActiveUser().getEmail() || 'SHEETS_ADMIN';
+  } catch (e) {}
+  var out = withScriptLock(function () {
+    return jsonOut('success', 'Limpieza completada.', _cleanupOrphanReservationsUnlocked(getSpreadsheet(), userEmail));
+  });
+  var parsed = JSON.parse(out.getContent());
+  var d = parsed.data || {};
+  if (!d.orphanOrders || d.orphanOrders.length === 0) {
+    ui.alert('Tu inventario está 100% limpio: no se encontraron reservas huérfanas.');
+  } else {
+    ui.alert(
+      '✓ Se liberaron ' +
+        d.releasedRows +
+        ' reserva(s) huérfana(s) de ' +
+        d.orphanOrders.length +
+        ' pedido(s) eliminado(s) (' +
+        d.orphanOrders.join(', ') +
+        '). Unidades restauradas: ' +
+        d.restoredUnits +
+        '.'
+    );
+  }
 }

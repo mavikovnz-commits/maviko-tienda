@@ -1,6 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "cleanUrls": true,
+  "functions": {
+    "api/staff.js": { "maxDuration": 30 },
+    "api/orders.js": { "maxDuration": 30 },
+    "api/admin.js": { "maxDuration": 30 }
+  },
   "headers": [
     {
       "source": "/(.*)",
