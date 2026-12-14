@@ -2826,3 +2826,63 @@ test('Auditoría v2.4.1: idempotencia en create_direct_sale evita duplicados, au
   assert.equal(runtime.sheets.get('Catalogo_Web')._rows[3][5], 'Única:1', 'Debe restaurar el stock de la fila borrada a mano');
   assert.equal(runtime.sheets.get('Catalogo_Web')._rows[1][5], '40:1, 41:0', 'NO debe tocar la reserva válida de la venta vigente');
 });
+
+test('PDF WhatsApp v2.4.2: genera PDF descargable (base64) desde apartado $0 con sello APARTADO · PENDIENTE DE PAGO y equivalente en Bs (tasa BCV)', async () => {
+  const { runtime, handlers } = buildTestSuite();
+  runtime.sandbox.handleAdminStaffManage({
+    operacion: 'upsert',
+    username: 'genesis',
+    nombre: 'Genesis',
+    vendedor_id: 'ADMIN_GENESIS',
+    role: 'ADMIN',
+    password: 'ClavePdf2026!',
+    operador: 'SHEETS_ADMIN'
+  });
+  const rLogin = createMockRes();
+  await handlers.staff(
+    createMockReq({ method: 'POST', ip: '198.51.100.85', body: { action: 'login', username: 'genesis', password: 'ClavePdf2026!' } }),
+    rLogin
+  );
+  const cookie = rLogin.headers['set-cookie'].split(';')[0];
+
+  // Crear apartado sin abono ($0 sobre $60)
+  const rSale = createMockRes();
+  await handlers.staff(
+    createMockReq({
+      method: 'POST',
+      ip: '198.51.100.85',
+      headers: { cookie },
+      body: {
+        action: 'create_direct_sale',
+        cliente: 'Clienta Apartado',
+        telefono: '0414-5550011',
+        abono_inicial_usd: 0,
+        items: [{ id: 'LAST-UNIT-01', talla: 'Única', cantidad: 1, precio_usd: 60, descontar_stock: true }]
+      }
+    }),
+    rSale
+  );
+  assert.equal(rSale.statusCode, 200);
+  const code = rSale.json().data.codigo_pedido;
+
+  // Pedir PDF descargable (include_base64: true) aunque el abono sea $0
+  const rPdf = createMockRes();
+  await handlers.staff(
+    createMockReq({
+      method: 'POST',
+      ip: '198.51.100.85',
+      headers: { cookie },
+      body: { action: 'generate_receipt', codigo_pedido: code, include_base64: true }
+    }),
+    rPdf
+  );
+  assert.equal(rPdf.statusCode, 200);
+  const d = rPdf.json().data;
+  assert.ok(d.pdfBase64 && d.pdfBase64.length > 50, 'Debe retornar pdfBase64 para descarga directa');
+  assert.match(d.pdfUrl, /^https:\/\/drive\.google\.com/);
+  const decoded = Buffer.from(d.pdfBase64, 'base64').toString('utf8');
+  assert.match(decoded, /APARTADO · PENDIENTE DE PAGO/);
+  assert.match(decoded, /Nota de Apartado/);
+  assert.match(decoded, /Bs\. 3000\.00/);
+  assert.match(decoded, /Tasa BCV: 50\.00/);
+});

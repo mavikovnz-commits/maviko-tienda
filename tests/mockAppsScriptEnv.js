@@ -427,6 +427,10 @@ function createMockAppsScriptRuntime(initialProperties = {}) {
     Utilities: {
       Charset: { UTF_8: 'utf8' },
       DigestAlgorithm: { SHA_256: 'sha256' },
+      base64Encode: (bytes) => {
+        if (Buffer.isBuffer(bytes)) return bytes.toString('base64');
+        return Buffer.from(bytes || []).toString('base64');
+      },
       newBlob: (data, contentType, name) => ({
         _sourceHtml: String(data || ''),
         _mimeType: contentType || 'text/html',
@@ -435,14 +439,21 @@ function createMockAppsScriptRuntime(initialProperties = {}) {
           this._name = n;
           return this;
         },
+        getBytes() {
+          return Buffer.from(this._sourceHtml, 'utf8');
+        },
         getAs(targetMime) {
+          const src = this._sourceHtml;
           return {
-            _sourceHtml: this._sourceHtml,
+            _sourceHtml: src,
             _mimeType: targetMime,
             _name: this._name,
             setName(n) {
               this._name = n;
               return this;
+            },
+            getBytes() {
+              return Buffer.from(`%PDF-1.4\n${src}`, 'utf8');
             }
           };
         }

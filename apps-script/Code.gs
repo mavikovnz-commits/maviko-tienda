@@ -3468,8 +3468,20 @@ function parseProductosForReceipt(productosStr) {
 
 function buildReceiptHtml(data) {
   var pagado = Boolean(data.pagadoCompleto);
-  var badgeBg = pagado ? '#141413' : '#B8532A';
-  var badgeTxt = pagado ? 'PAGADO 100%' : 'PAGO PARCIAL · SALDO PENDIENTE';
+  var abonadoNum = Number(data.abonadoUSD || 0);
+  var saldoNum = Number(data.saldoPendienteUSD || 0);
+  var tasaNum = Number(data.tasaBCV || 0);
+  var badgeBg = pagado ? '#141413' : abonadoNum > 0.009 ? '#B8532A' : '#7C4A2D';
+  var badgeTxt = pagado
+    ? 'PAGADO 100%'
+    : abonadoNum > 0.009
+      ? 'PAGO PARCIAL · SALDO PENDIENTE'
+      : 'APARTADO · PENDIENTE DE PAGO';
+  var docSubtitle = pagado
+    ? 'Comprobante de Compra · Nota de Entrega'
+    : abonadoNum > 0.009
+      ? 'Recibo de Abono · Estado de Cuenta'
+      : 'Nota de Apartado · Presupuesto Oficial';
   var items = parseProductosForReceipt(data.productos);
   var itemRowsHtml = '';
   if (items.length > 0) {
@@ -3566,7 +3578,7 @@ function buildReceiptHtml(data) {
     '</style></head><body>',
     '<div class="wrap">',
     '  <div class="hdr">',
-    '    <div><div class="brand">MAVIKO</div><div class="brand-sub">Comprobante de Compra · Nota de Entrega</div></div>',
+    '    <div><div class="brand">MAVIKO</div><div class="brand-sub">' + docSubtitle + '</div></div>',
     '    <div style="text-align:right"><div style="font-family:monospace;font-size:13px;font-weight:700">' +
       escapeHtmlReceipt(data.codigo) +
       '</div><div style="font-size:10.5px;color:#E2B097;margin-top:3px">Emitido: ' +
@@ -3610,10 +3622,19 @@ function buildReceiptHtml(data) {
       Number(data.abonadoUSD || 0).toFixed(2) +
       ' USD</td></tr>',
     '      <tr class="grand"><td>Saldo Pendiente:</td><td style="text-align:right;color:' +
-      (Number(data.saldoPendienteUSD || 0) > 0.009 ? '#B8532A' : '#141413') +
+      (saldoNum > 0.009 ? '#B8532A' : '#141413') +
       '">$' +
-      Number(data.saldoPendienteUSD || 0).toFixed(2) +
+      saldoNum.toFixed(2) +
       ' USD</td></tr>',
+    tasaNum > 0
+      ? '      <tr><td colspan="2" style="text-align:right;font-size:11px;color:#6B665E;padding-top:4px">' +
+        (saldoNum > 0.009
+          ? 'Saldo aprox. en Bs: <strong>Bs. ' + roundMoney2(saldoNum * tasaNum).toFixed(2) + '</strong>'
+          : 'Total aprox. en Bs: <strong>Bs. ' + roundMoney2(Number(data.totalUSD || 0) * tasaNum).toFixed(2) + '</strong>') +
+        ' (Tasa BCV: ' +
+        tasaNum.toFixed(2) +
+        ')</td></tr>'
+      : '',
     Number(data.puntos || 0) > 0
       ? '      <tr><td colspan="2" style="text-align:right;font-size:11px;color:#B8532A;padding-top:6px">★ MAVIKO Club: +' +
         Number(data.puntos) +
@@ -3635,7 +3656,8 @@ function getOrCreateReceiptsFolder() {
   return DriveApp.createFolder(MAVIKO_RECEIPTS_FOLDER_NAME);
 }
 
-function _buildReceiptDataForOrder(ss, codigoPedido) {
+function _buildReceiptDataForOrder(ss, codigoPedido, opts) {
+  var options = opts || {};
   var codigo = String(codigoPedido || '').trim().toUpperCase();
   var matches = findAllOrderRowsAcrossSheets(ss, codigo);
   if (matches.length === 0) return null;
@@ -3651,6 +3673,7 @@ function _buildReceiptDataForOrder(ss, codigoPedido) {
   var abonadoFinal = esConfirmado ? bal.totalUSD : bal.abonadoUSD;
   var saldoFinal = esConfirmado ? 0 : bal.saldoPendienteUSD;
   var puntosFinal = esConfirmado ? Math.max(Number(primary.puntos || 0), Math.floor(bal.totalUSD)) : 0;
+  var tasaFinal = Number(primary.tasaBCV || 0) > 0 ? Number(primary.tasaBCV) : Number(options.tasaBcvFallback || 0);
 
   return {
     matches: matches,
@@ -3669,6 +3692,7 @@ function _buildReceiptDataForOrder(ss, codigoPedido) {
     estado: primary.estado,
     fechaLimite: primary.fechaLimite || '',
     totalUSD: bal.totalUSD,
+    tasaBCV: tasaFinal,
     abonadoUSD: abonadoFinal,
     saldoPendienteUSD: saldoFinal,
     pagadoCompleto: esConfirmado || saldoFinal <= 0.009,
@@ -3680,13 +3704,14 @@ function _buildReceiptDataForOrder(ss, codigoPedido) {
 
 function _generateAndSaveReceiptPdfUnlocked(ss, codigoPedido, opts) {
   var options = opts || {};
-  var data = _buildReceiptDataForOrder(ss, codigoPedido);
+  var data = _buildReceiptDataForOrder(ss, codigoPedido, options);
   if (!data) {
     return { ok: false, message: 'Pedido no encontrado: ' + codigoPedido };
   }
 
   var html = buildReceiptHtml(data);
   var pdfUrl = data.reciboPdfUrl || '';
+  var pdfBase64 = '';
   var fileName =
     'MAVIKO_Recibo_' +
     data.codigo.replace(/[^A-Za-z0-9\-_]/g, '') +
@@ -3696,30 +3721,41 @@ function _generateAndSaveReceiptPdfUnlocked(ss, codigoPedido, opts) {
       .slice(0, 28) +
     '.pdf';
 
-  if (options.saveToDrive !== false && typeof DriveApp !== 'undefined' && typeof Utilities !== 'undefined' && typeof Utilities.newBlob === 'function') {
-    var folder = getOrCreateReceiptsFolder();
-    if (folder) {
-      var blob = Utilities.newBlob(html, 'text/html', fileName.replace(/\.pdf$/i, '.html')).getAs('application/pdf');
+  if (typeof Utilities !== 'undefined' && typeof Utilities.newBlob === 'function') {
+    var needBlob = options.saveToDrive !== false || options.includeBase64 === true;
+    var blob = null;
+    if (needBlob) {
+      blob = Utilities.newBlob(html, 'text/html', fileName.replace(/\.pdf$/i, '.html')).getAs('application/pdf');
       blob.setName(fileName);
-      var file = folder.createFile(blob);
-      pdfUrl = file.getUrl();
+    }
 
-      // Guardar link del PDF en la columna Recibo_PDF (al final de Registro_Ventas, sin mover A..Q)
-      for (var i = 0; i < data.matches.length; i++) {
-        var m = data.matches[i];
-        if (m.sheetName === SHEETS.VENTAS) {
-          var cols = ensureRegistroVentasAbonoColumns(m.sheet);
-          m.sheet.getRange(m.rowNumber, cols.colReciboPdf + 1).setValue(pdfUrl);
+    if (options.includeBase64 === true && blob && typeof Utilities.base64Encode === 'function' && typeof blob.getBytes === 'function') {
+      pdfBase64 = Utilities.base64Encode(blob.getBytes());
+    }
+
+    if (options.saveToDrive !== false && blob && typeof DriveApp !== 'undefined') {
+      var folder = getOrCreateReceiptsFolder();
+      if (folder) {
+        var file = folder.createFile(blob);
+        pdfUrl = file.getUrl();
+
+        // Guardar link del PDF en la columna Recibo_PDF (al final de Registro_Ventas, sin mover A..Q)
+        for (var i = 0; i < data.matches.length; i++) {
+          var m = data.matches[i];
+          if (m.sheetName === SHEETS.VENTAS) {
+            var cols = ensureRegistroVentasAbonoColumns(m.sheet);
+            m.sheet.getRange(m.rowNumber, cols.colReciboPdf + 1).setValue(pdfUrl);
+          }
         }
+        SpreadsheetApp.flush();
+        recordAudit(
+          ss,
+          'RECEIPT_PDF_ARCHIVED',
+          data.codigo,
+          String(options.operador || 'SHEETS_ADMIN'),
+          'Archivo: ' + fileName + ' | Carpeta: ' + MAVIKO_RECEIPTS_FOLDER_NAME
+        );
       }
-      SpreadsheetApp.flush();
-      recordAudit(
-        ss,
-        'RECEIPT_PDF_ARCHIVED',
-        data.codigo,
-        String(options.operador || 'SHEETS_ADMIN'),
-        'Archivo: ' + fileName + ' | Carpeta: ' + MAVIKO_RECEIPTS_FOLDER_NAME
-      );
     }
   }
 
@@ -3731,6 +3767,7 @@ function _generateAndSaveReceiptPdfUnlocked(ss, codigoPedido, opts) {
     pagadoCompleto: data.pagadoCompleto,
     fileName: fileName,
     pdfUrl: pdfUrl,
+    pdfBase64: pdfBase64,
     html: html,
     data: data
   };
@@ -3740,16 +3777,22 @@ function handleAdminGenerateReceipt(p) {
   return withScriptLock(function () {
     var res = _generateAndSaveReceiptPdfUnlocked(getSpreadsheet(), p.codigo_pedido, {
       operador: p.operador || 'ADMIN',
-      saveToDrive: p.save_to_drive !== false
+      saveToDrive: p.save_to_drive !== false,
+      includeBase64: p.include_base64 === true,
+      tasaBcvFallback: Number(p.tasa_bcv || 0)
     });
     if (!res.ok) {
       return jsonOut('not_found', res.message || 'Pedido no encontrado.');
     }
-    return jsonOut('success', 'Comprobante PDF generado correctamente.', {
+    var outData = {
       codigo_pedido: res.codigo,
       fileName: res.fileName,
       pdfUrl: res.pdfUrl
-    });
+    };
+    if (res.pdfBase64) {
+      outData.pdfBase64 = res.pdfBase64;
+    }
+    return jsonOut('success', 'Comprobante PDF generado correctamente.', outData);
   });
 }
 

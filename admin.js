@@ -52,6 +52,126 @@
     return `${base}?text=${encodeURIComponent(text)}`;
   }
 
+  function formatBullets(productosStr) {
+    return String(productosStr || '')
+      .split(/\s*\|\s*/)
+      .filter(Boolean)
+      .map((line) => `• ${line}`)
+      .join('\n');
+  }
+
+  function formatBsLine(usdAmount, tasa) {
+    const t = Number(tasa || STATE.tasaBCV || 0);
+    if (!(t > 0) || !(usdAmount > 0)) return '';
+    return `\nEquiv. aprox.: Bs. ${(usdAmount * t).toFixed(2)} (Tasa BCV ${t.toFixed(2)})`;
+  }
+
+  function formatSaleWaText(d) {
+    const titulo = d.pagadoCompleto
+      ? '*MAVIKO · Comprobante de Compra*'
+      : Number(d.abonadoUSD) > 0
+        ? '*MAVIKO · Recibo de Abono Inicial*'
+        : '*MAVIKO · Nota de Apartado*';
+    const bs = formatBsLine(d.saldoPendienteUSD > 0 ? d.saldoPendienteUSD : d.totalUSD);
+    return (
+      `${titulo}\n\n` +
+      `Hola *${d.cliente}*, aquí tienes el detalle oficial de tu pedido:\n\n` +
+      `*Código:* ${d.codigo_pedido}\n` +
+      `*Productos:*\n${formatBullets(d.productos)}\n\n` +
+      `*Total:* $${Number(d.totalUSD).toFixed(2)} USD\n` +
+      `*Abonado:* $${Number(d.abonadoUSD).toFixed(2)} USD\n` +
+      `*Saldo pendiente:* $${Number(d.saldoPendienteUSD).toFixed(2)} USD${bs}` +
+      (d.fechaLimite ? `\n*Fecha límite:* ${d.fechaLimite}` : '') +
+      `\n*Estado:* ${d.estado}` +
+      `\n\n¡Gracias por elegir MAVIKO!`
+    );
+  }
+
+  function formatInstallmentWaText(d) {
+    const bs = formatBsLine(d.saldoPendienteUSD);
+    return (
+      `*MAVIKO · Confirmación de Abono*\n\n` +
+      `Hola *${d.cliente}*, confirmamos la recepción de tu pago:\n\n` +
+      `*Pedido:* ${d.codigo_pedido}\n` +
+      `*Abono recibido:* $${Number(d.montoUSD).toFixed(2)} USD (${d.metodoPago})\n` +
+      `*Total abonado:* $${Number(d.abonadoUSD).toFixed(2)} / $${Number(d.totalUSD).toFixed(2)} USD\n` +
+      (d.pagadoCompleto
+        ? `*Saldo pendiente:* $0.00 USD — *¡Pago completado al 100%!*`
+        : `*Saldo pendiente:* $${Number(d.saldoPendienteUSD).toFixed(2)} USD${bs}`) +
+      `\n\n¡Gracias por elegir MAVIKO!`
+    );
+  }
+
+  function formatOrderWaText(o) {
+    const bs = formatBsLine(o.saldoPendienteUSD);
+    if (o.saldoPendienteUSD > 0.009) {
+      return (
+        `*MAVIKO · Estado de Cuenta*\n\n` +
+        `Hola *${o.cliente}*, te compartimos el resumen actualizado de tu compra:\n\n` +
+        `*Código:* ${o.codigo}\n` +
+        `*Productos:*\n${formatBullets(o.productos)}\n\n` +
+        `*Total:* $${o.totalUSD.toFixed(2)} USD\n` +
+        `*Abonado:* $${o.abonadoUSD.toFixed(2)} USD\n` +
+        `*Saldo pendiente:* $${o.saldoPendienteUSD.toFixed(2)} USD${bs}` +
+        (o.fechaLimite ? `\n*Fecha límite:* ${o.fechaLimite}` : '') +
+        `\n\n¡Gracias por elegir MAVIKO!`
+      );
+    }
+    return (
+      `*MAVIKO · Comprobante de Pedido*\n\n` +
+      `Hola *${o.cliente}*, tu pedido *${o.codigo}* está en estado *${o.estado}*.\n\n` +
+      `*Productos:*\n${formatBullets(o.productos)}\n\n` +
+      `*Total pagado:* $${o.totalUSD.toFixed(2)} USD\n\n¡Gracias por elegir MAVIKO!`
+    );
+  }
+
+  function triggerBase64PdfDownload(base64, fileName) {
+    const binStr = atob(base64);
+    const len = binStr.length;
+    const bytes = new Uint8Array(len);
+    for (let i = 0; i < len; i++) bytes[i] = binStr.charCodeAt(i);
+    const blob = new Blob([bytes], { type: 'application/pdf' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName || 'MAVIKO_Recibo.pdf';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+
+  async function downloadReceiptPdf(code, btn) {
+    const origText = btn ? btn.textContent : '';
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'Generando PDF...';
+    }
+    const r = await apiStaff('POST', {
+      action: 'generate_receipt',
+      codigo_pedido: code,
+      include_base64: true,
+      tasa_bcv: STATE.tasaBCV || 0
+    });
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = origText;
+    }
+    if (!r.ok) {
+      showToast(r.message || 'No se pudo generar el PDF.');
+      return null;
+    }
+    if (r.data?.pdfBase64) {
+      triggerBase64PdfDownload(r.data.pdfBase64, r.data.fileName || `MAVIKO_${code}.pdf`);
+      showToast('✓ PDF descargado y guardado en MAVIKO_Recibos. Ya puedes adjuntarlo en WhatsApp.');
+    } else if (r.data?.pdfUrl) {
+      window.open(r.data.pdfUrl, '_blank', 'noopener,noreferrer');
+      showToast('Recibo PDF archivado en MAVIKO_Recibos.');
+    }
+    syncPanel({ skipCatalog: true });
+    return r.data;
+  }
+
   async function apiStaff(method, bodyOrQuery = null) {
     let url = '/api/staff';
     const opts = {
@@ -281,15 +401,7 @@
     STATE.pendingSaleRequestId = null;
 
     const d = res.data;
-    const waText =
-      `¡Hola ${d.cliente}! Gracias por tu compra en MAVIKO.\n\n` +
-      `Código: ${d.codigo_pedido}\n` +
-      `Detalle: ${d.productos}\n` +
-      `Total: $${Number(d.totalUSD).toFixed(2)} USD\n` +
-      `Abonado: $${Number(d.abonadoUSD).toFixed(2)} USD\n` +
-      `Saldo pendiente: $${Number(d.saldoPendienteUSD).toFixed(2)} USD` +
-      (d.fechaLimite ? `\nFecha límite: ${d.fechaLimite}` : '') +
-      `\nEstado: ${d.estado}.`;
+    const waText = formatSaleWaText(d);
 
     const okBox = $('posSuccess');
     okBox.innerHTML = `
@@ -297,12 +409,14 @@
       <div style="margin-top:4px">Estado: <strong>${esc(d.estado)}</strong> · Total: $${Number(d.totalUSD).toFixed(2)} · Abonado: $${Number(d.abonadoUSD).toFixed(2)} · Saldo: <strong>$${Number(d.saldoPendienteUSD).toFixed(2)} USD</strong></div>
       ${d.puntosAcreditados > 0 ? `<div>★ Puntos VIP acreditados: +${d.puntosAcreditados} pts</div>` : ''}
       <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px">
-        <a href="${waLink(d.telefonoDisplay, waText)}" target="_blank" rel="noopener noreferrer" class="btn btn-dark btn-sm">Enviar por WhatsApp</a>
+        <button type="button" id="btnDlSalePdf" class="btn btn-accent btn-sm">Descargar PDF para WhatsApp</button>
+        <a href="${waLink(d.telefonoDisplay, waText)}" target="_blank" rel="noopener noreferrer" class="btn btn-dark btn-sm">Enviar texto WhatsApp</a>
         <button type="button" id="btnCopySaleWa" class="btn btn-soft btn-sm">Copiar texto</button>
-        ${d.reciboPdfUrl ? `<a href="${esc(d.reciboPdfUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-accent btn-sm">Abrir Recibo PDF ↗</a>` : ''}
+        ${d.reciboPdfUrl ? `<a href="${esc(d.reciboPdfUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-soft btn-sm">Drive ↗</a>` : ''}
       </div>
     `;
     okBox.classList.remove('hidden');
+    $('btnDlSalePdf')?.addEventListener('click', (ev) => downloadReceiptPdf(d.codigo_pedido, ev.currentTarget));
     $('btnCopySaleWa')?.addEventListener('click', () => {
       navigator.clipboard?.writeText(waText);
       showToast('Comprobante copiado.');
@@ -342,11 +456,7 @@
     box.innerHTML = STATE.orders
       .map((o) => {
         const pct = o.totalUSD > 0 ? Math.min(100, Math.round((o.abonadoUSD / o.totalUSD) * 100)) : 0;
-        const waMsg =
-          o.saldoPendienteUSD > 0.009
-            ? `¡Hola ${o.cliente}! Te compartimos el estado de cuenta de tu compra ${o.codigo} en MAVIKO:\nTotal: $${o.totalUSD.toFixed(2)} USD\nAbonado: $${o.abonadoUSD.toFixed(2)} USD\nSaldo pendiente: $${o.saldoPendienteUSD.toFixed(2)} USD` +
-              (o.fechaLimite ? `\nFecha límite: ${o.fechaLimite}` : '')
-            : `¡Hola ${o.cliente}! Te compartimos el resumen de tu pedido ${o.codigo} en MAVIKO (${o.estado}).`;
+        const waMsg = formatOrderWaText(o);
 
         return `
         <article class="order-card" data-code="${esc(o.codigo)}">
@@ -400,9 +510,8 @@
             ${!o.esCerrado ? `<button type="button" class="btn btn-accent btn-sm" data-act="abono" data-code="${esc(o.codigo)}">Registrar Abono</button>` : ''}
             ${!o.esCerrado ? `<button type="button" class="btn btn-soft btn-sm" data-act="add-items" data-code="${esc(o.codigo)}">+ Sumar Prenda</button>` : ''}
             ${isAdmin && !o.esCerrado && o.estado !== 'Pago parcial' ? `<button type="button" class="btn btn-dark btn-sm" data-act="confirm-web" data-code="${esc(o.codigo)}">Confirmar Pago</button>` : ''}
-            ${o.reciboPdfUrl
-              ? `<a href="${esc(o.reciboPdfUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-soft btn-sm">Recibo PDF ↗</a>`
-              : `<button type="button" class="btn btn-soft btn-sm" data-act="gen-pdf" data-code="${esc(o.codigo)}">Generar PDF</button>`}
+            <button type="button" class="btn btn-soft btn-sm" data-act="gen-pdf" data-code="${esc(o.codigo)}">Descargar PDF</button>
+            ${o.reciboPdfUrl ? `<a href="${esc(o.reciboPdfUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-soft btn-sm">Drive ↗</a>` : ''}
             <a href="${waLink(o.telefono, waMsg)}" target="_blank" rel="noopener noreferrer" class="btn btn-soft btn-sm">WhatsApp</a>
             ${isAdmin && !['Cancelado', 'Reembolsado'].includes(o.estado) ? `<button type="button" class="btn btn-soft btn-sm" data-act="status" data-code="${esc(o.codigo)}">Estado / Guía</button>` : ''}
             ${isAdmin && !['Cancelado', 'Reembolsado', 'Enviado', 'Entregado'].includes(o.estado) ? `<button type="button" class="btn btn-danger btn-sm" data-act="cancel" data-code="${esc(o.codigo)}">Cancelar</button>` : ''}
@@ -493,22 +602,19 @@
         return;
       }
       const d = res.data;
-      const wa =
-        `¡Hola ${d.cliente}! Confirmamos tu abono en MAVIKO.\n\n` +
-        `Pedido: ${d.codigo_pedido}\n` +
-        `Abono recibido: $${Number(d.montoUSD).toFixed(2)} USD (${d.metodoPago})\n` +
-        `Total abonado: $${Number(d.abonadoUSD).toFixed(2)} / $${Number(d.totalUSD).toFixed(2)} USD\n` +
-        (d.pagadoCompleto ? 'Saldo pendiente: $0.00 USD — ¡Pago completado al 100%!' : `Saldo pendiente: $${Number(d.saldoPendienteUSD).toFixed(2)} USD`);
+      const wa = formatInstallmentWaText(d);
       $('mForm').classList.add('hidden');
       $('mOk').innerHTML = `
         <div><strong>✓ ${esc(res.message)}</strong></div>
         <div style="margin-top:4px">Nuevo saldo: <strong>$${Number(d.saldoPendienteUSD).toFixed(2)} USD</strong>${d.puntosAcreditados > 0 ? ` · +${d.puntosAcreditados} pts VIP` : ''}</div>
         <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px">
-          <a href="${waLink(d.telefonoDisplay, wa)}" target="_blank" rel="noopener noreferrer" class="btn btn-dark btn-sm">Enviar por WhatsApp</a>
-          ${d.reciboPdfUrl ? `<a href="${esc(d.reciboPdfUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-accent btn-sm">Abrir Recibo PDF ↗</a>` : ''}
+          <button type="button" class="btn btn-accent btn-sm" id="mDlPdf">Descargar PDF</button>
+          <a href="${waLink(d.telefonoDisplay, wa)}" target="_blank" rel="noopener noreferrer" class="btn btn-dark btn-sm">Enviar texto WhatsApp</a>
+          ${d.reciboPdfUrl ? `<a href="${esc(d.reciboPdfUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-soft btn-sm">Drive ↗</a>` : ''}
           <button type="button" class="btn btn-soft btn-sm" id="mDone">Cerrar</button>
         </div>`;
       $('mOk').classList.remove('hidden');
+      $('mDlPdf').onclick = (ev) => downloadReceiptPdf(d.codigo_pedido, ev.currentTarget);
       $('mDone').onclick = closeModal;
       syncPanel({ skipCatalog: true });
     };
@@ -858,17 +964,7 @@
     if (act === 'status') return openStatusModal(order);
 
     if (act === 'gen-pdf') {
-      btn.disabled = true;
-      btn.textContent = 'Generando...';
-      const r = await apiStaff('POST', { action: 'generate_receipt', codigo_pedido: code });
-      btn.disabled = false;
-      btn.textContent = 'Generar PDF';
-      if (!r.ok) return showToast(r.message || 'No se pudo generar el PDF.');
-      if (r.data?.pdfUrl) {
-        window.open(r.data.pdfUrl, '_blank', 'noopener,noreferrer');
-      }
-      showToast('Recibo PDF archivado en MAVIKO_Recibos.');
-      syncPanel({ skipCatalog: true });
+      await downloadReceiptPdf(code, btn);
       return;
     }
 

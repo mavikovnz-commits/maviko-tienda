@@ -407,8 +407,19 @@ function createHandler(deps = {}) {
       if (!isValidOrderCode(codigoPedido)) {
         return sendJson(res, 400, 'validation_error', 'Código de pedido inválido.');
       }
+      let tasaBcvFallback = Number(body?.tasa_bcv || 0);
+      if (!(tasaBcvFallback > 0)) {
+        try {
+          const bcvRes = await getBcvRate();
+          if (bcvRes && Number(bcvRes.rate) > 0) {
+            tasaBcvFallback = Math.round(Number(bcvRes.rate) * 100) / 100;
+          }
+        } catch {}
+      }
       payload.codigo_pedido = codigoPedido;
       payload.save_to_drive = true;
+      payload.include_base64 = body?.include_base64 === true;
+      payload.tasa_bcv = tasaBcvFallback;
     } else if (['confirm_payment', 'update_status', 'cancel_order', 'refund_order'].includes(action)) {
       const codigoPedido = cleanText(body?.codigo_pedido, 64).toUpperCase();
       if (!isValidOrderCode(codigoPedido)) {
