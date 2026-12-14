@@ -2888,4 +2888,36 @@ test('PDF WhatsApp v2.4.2: genera PDF descargable (base64) desde apartado $0 con
   assert.match(decoded, /data:image\/png;base64,/);
   assert.match(decoded, /Georgia/);
   assert.match(decoded, /border-bottom:2px solid #B8532A/);
+
+  // Regresión v2.4.5: manage_staff upsert sin campo `activo` (como envía admin.js) NO debe romper HMAC (invalid_signature)
+  const rUpsert = createMockRes();
+  await handlers.staff(
+    createMockReq({
+      method: 'POST',
+      ip: '198.51.100.85',
+      headers: { cookie },
+      body: {
+        action: 'manage_staff',
+        operacion: 'upsert',
+        username: 'vendedora_ana',
+        nombre: 'Ana Ventas',
+        vendedor_id: 'VEND_ANA',
+        role: 'VENDEDOR',
+        password: 'ClaveAna2026!'
+      }
+    }),
+    rUpsert
+  );
+  assert.equal(rUpsert.statusCode, 200, 'Crear vendedor sin campo activo debe pasar firma HMAC');
+  assert.equal(rUpsert.json().status, 'success');
+
+  // También verifica que canonicalStringify ignore propiedades undefined al firmar
+  const envUndef = signBridgeEnvelope(
+    'admin_staff_manage',
+    { operacion: 'list', campo_opcional: undefined },
+    TEST_ENV.APPS_SCRIPT_BRIDGE_SECRET,
+    TEST_ENV.ADMIN_API_SECRET
+  );
+  const wireRes = JSON.parse(runtime.sandbox.doPost({ postData: { contents: JSON.stringify(envUndef) } }).getContent());
+  assert.equal(wireRes.status, 'success', 'Un payload con claves undefined debe conservar firma válida tras JSON.stringify');
 });

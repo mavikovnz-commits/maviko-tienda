@@ -59,9 +59,13 @@ function canonicalStringify(value) {
     return JSON.stringify(value);
   }
   if (Array.isArray(value)) {
-    return `[${value.map(canonicalStringify).join(',')}]`;
+    return `[${value
+      .map((item) => (item === undefined || typeof item === 'function' || typeof item === 'symbol' ? 'null' : canonicalStringify(item)))
+      .join(',')}]`;
   }
-  const keys = Object.keys(value).sort();
+  const keys = Object.keys(value)
+    .filter((k) => value[k] !== undefined && typeof value[k] !== 'function' && typeof value[k] !== 'symbol')
+    .sort();
   return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalStringify(value[k])}`).join(',')}}`;
 }
 

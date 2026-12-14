@@ -450,7 +450,9 @@ function createHandler(deps = {}) {
         payload.vendedor_id = sanitizeForSheet(body?.vendedor_id || '', 60);
         payload.role = String(body?.role || 'VENDEDOR').toUpperCase() === 'ADMIN' ? 'ADMIN' : 'VENDEDOR';
         payload.password = String(body?.password || '');
-        payload.activo = body?.activo;
+        if (body?.activo !== undefined) {
+          payload.activo = Boolean(body.activo);
+        }
       }
     }
 
