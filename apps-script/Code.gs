@@ -142,6 +142,7 @@ var ADMIN_ACTIONS = {
   admin_create_direct_sale: true,
   admin_register_installment: true,
   admin_add_items_to_order: true,
+  admin_edit_order: true,
   admin_generate_receipt: true,
   admin_list_orders: true,
   admin_staff_login: true,
@@ -259,6 +260,8 @@ function doPost(e) {
         return handleAdminRegisterInstallment(payload);
       case 'admin_add_items_to_order':
         return handleAdminAddItemsToOrder(payload);
+      case 'admin_edit_order':
+        return handleAdminEditOrder(payload);
       case 'admin_generate_receipt':
         return handleAdminGenerateReceipt(payload);
       case 'admin_list_orders':
@@ -2597,6 +2600,13 @@ function findAllOrderRowsAcrossSheets(ss, codigoPedido) {
     var colSaldV = findColIndex(hmV, ['saldo_pendiente_usd', 'saldo_pendiente', 'saldo'], -1);
     var colLimV = findColIndex(hmV, ['fecha_limite', 'fecha_vencimiento_pago', 'limite_pago'], -1);
     var colPdfV = findColIndex(hmV, ['recibo_pdf', 'comprobante_pdf', 'factura_pdf', 'pdf_url'], -1);
+    var colNotaV = findColIndex(hmV, ['notas_venta', 'notas_directa', 'observaciones_venta', 'nota_venta'], -1);
+    if (colNotaV === -1) {
+      var qHdrV = hmV.headers && hmV.headers.length > 16 ? normalizeHeader(hmV.headers[16]) : '';
+      if (qHdrV !== 'comision_usd' && qHdrV !== 'comision') {
+        colNotaV = findColIndex(hmV, ['cupon_notas', 'notas', 'nota'], -1);
+      }
+    }
 
     var rowsV = sheetV.getRange(2, 1, sheetV.getLastRow() - 1, numColsV).getValues();
     for (var i = 0; i < rowsV.length; i++) {
@@ -2614,6 +2624,7 @@ function findAllOrderRowsAcrossSheets(ss, codigoPedido) {
           agencia: String(rowsV[i][colAgV] || ''),
           direccion: String(rowsV[i][colDirV] || ''),
           vendedor: colVendV < rowsV[i].length ? String(rowsV[i][colVendV] || '') : '',
+          nota: colNotaV !== -1 && colNotaV < rowsV[i].length ? String(rowsV[i][colNotaV] || '').trim() : '',
           productos: String(rowsV[i][colProdV] || ''),
           referencia: String(rowsV[i][colRefV] || ''),
           totalUSD: parseMoney(rowsV[i][colTotV]),
@@ -2625,6 +2636,12 @@ function findAllOrderRowsAcrossSheets(ss, codigoPedido) {
           fechaLimite: colLimV !== -1 && colLimV < rowsV[i].length ? formatYmdMaybe(rowsV[i][colLimV]) : '',
           reciboPdfUrl: colPdfV !== -1 && colPdfV < rowsV[i].length ? String(rowsV[i][colPdfV] || '').trim() : '',
           estado: String(rowsV[i][colEstV] || 'Pendiente de pago').trim(),
+          colCliente: colCliV,
+          colTelefono: colTelV,
+          colAgencia: colAgV,
+          colDireccion: colDirV,
+          colVendedor: colVendV,
+          colNota: colNotaV,
           colTotal: colTotV,
           colTotalBS: colTotBsV,
           colTasa: colTasaV,
@@ -2800,6 +2817,12 @@ function handleAdminRegisterInstallment(p) {
 function handleAdminAddItemsToOrder(p) {
   return withScriptLock(function () {
     return _addItemsToOpenOrderUnlocked(getSpreadsheet(), p);
+  });
+}
+
+function handleAdminEditOrder(p) {
+  return withScriptLock(function () {
+    return _editOrderUnlocked(getSpreadsheet(), p);
   });
 }
 
@@ -4039,6 +4062,23 @@ function handleAdminListOrders(p) {
   var includeCatalog = p.include_catalog !== false;
 
   var abonosMap = getAbonosSummaryMapByOrder(ss);
+  var reservedByOrder = {};
+  var resSheetList = ss.getSheetByName(SHEETS.INVENTORY_RESERVATIONS);
+  if (resSheetList && resSheetList.getLastRow() >= 2) {
+    var resRowsList = resSheetList.getRange(2, 1, resSheetList.getLastRow() - 1, 6).getValues();
+    for (var ri = 0; ri < resRowsList.length; ri++) {
+      var rCod = String(resRowsList[ri][0] || '').trim().toUpperCase();
+      var rSt = String(resRowsList[ri][5] || '').trim().toUpperCase();
+      if (!rCod || (rSt !== 'RESERVADO' && rSt !== 'CONFIRMADO')) continue;
+      if (!reservedByOrder[rCod]) reservedByOrder[rCod] = [];
+      reservedByOrder[rCod].push({
+        id: String(resRowsList[ri][1] || '').trim(),
+        nombre: String(resRowsList[ri][2] || '').trim(),
+        talla: String(resRowsList[ri][3] || '').trim(),
+        cantidad: Math.max(0, parseInt(resRowsList[ri][4], 10) || 0)
+      });
+    }
+  }
   var sheetV = ss.getSheetByName(SHEETS.VENTAS);
   var orders = [];
   var abiertasCount = 0;
@@ -4060,6 +4100,7 @@ function handleAdminListOrders(p) {
     var colAg = findColIndex(hm, ['agencia_envio', 'agencia', 'envio'], 6);
     var colDir = findColIndex(hm, ['direccion', 'destino'], 7);
     var colTot = findColIndex(hm, ['total_usd', 'total', 'monto_usd'], 8);
+    var colTasa = findColIndex(hm, ['tasa_bcv', 'tasa'], 10);
     var colProd = findColIndex(hm, ['productos', 'producto', 'detalle'], 11);
     var colEst = findColIndex(hm, ['estado', 'estatus', 'status'], 12);
     var colGui = findColIndex(hm, ['guia', 'numero_guia', 'tracking'], 13);
@@ -4069,6 +4110,13 @@ function handleAdminListOrders(p) {
     var colSald = findColIndex(hm, ['saldo_pendiente_usd', 'saldo_pendiente', 'saldo'], -1);
     var colLim = findColIndex(hm, ['fecha_limite', 'fecha_vencimiento_pago', 'limite_pago'], -1);
     var colPdf = findColIndex(hm, ['recibo_pdf', 'comprobante_pdf', 'factura_pdf', 'pdf_url'], -1);
+    var colNota = findColIndex(hm, ['notas_venta', 'notas_directa', 'observaciones_venta', 'nota_venta'], -1);
+    if (colNota === -1) {
+      var qHdrL = hm.headers && hm.headers.length > 16 ? normalizeHeader(hm.headers[16]) : '';
+      if (qHdrL !== 'comision_usd' && qHdrL !== 'comision') {
+        colNota = findColIndex(hm, ['cupon_notas', 'notas', 'nota'], -1);
+      }
+    }
 
     for (var i = rows.length - 1; i >= 0; i--) {
       var r = rows[i];
@@ -4121,11 +4169,14 @@ function handleAdminListOrders(p) {
           agencia: String(r[colAg] || '').trim(),
           direccion: String(r[colDir] || '').trim(),
           totalUSD: totalNum,
+          tasaBCV: colTasa < r.length ? roundMoney2(parseMoney(r[colTasa])) : 0,
           abonadoUSD: abonadoNum,
           saldoPendienteUSD: saldoNum,
           fechaLimite: colLim !== -1 && colLim < r.length ? formatYmdMaybe(r[colLim]) : '',
           reciboPdfUrl: colPdf !== -1 && colPdf < r.length ? String(r[colPdf] || '').trim() : '',
+          nota: colNota !== -1 && colNota < r.length ? String(r[colNota] || '').trim() : '',
           productos: productos,
+          reservedItems: reservedByOrder[codUp] || [],
           estado: estado,
           guia: String(r[colGui] || '').trim(),
           puntos: esConfirmado ? Math.max(0, parseInt(r[colPts] || 0, 10) || 0) : 0,
@@ -4356,6 +4407,311 @@ function _addItemsToOpenOrderUnlocked(ss, p) {
     stockReservado: stockReservado,
     id_abono: idAbonoExtra,
     puntosAcreditados: puntosAcreditados
+  });
+}
+
+function _editOrderUnlocked(ss, p) {
+  var codigo = String(p.codigo_pedido || '').trim().toUpperCase();
+  if (!codigo) {
+    return jsonOut('validation_error', 'Debes indicar el código de la venta a editar.');
+  }
+  var operador = sanitizeCell(p.operador || 'ADMIN');
+  var allowAdminFields = p.allow_admin_fields === true;
+
+  var matches = findAllOrderRowsAcrossSheets(ss, codigo);
+  var ventaMatch = null;
+  for (var m = 0; m < matches.length; m++) {
+    if (matches[m].sheetName === SHEETS.VENTAS) {
+      ventaMatch = matches[m];
+      break;
+    }
+  }
+  if (!ventaMatch) {
+    return jsonOut('not_found', 'Venta no encontrada en Registro_Ventas: ' + codigo);
+  }
+
+  if (ventaMatch.estado === 'Cancelado' || ventaMatch.estado === 'Reembolsado') {
+    return jsonOut('validation_error', 'No se puede editar una venta en estado "' + ventaMatch.estado + '".');
+  }
+
+  var openStates = ['Pendiente de pago', 'Pendiente por verificar pago', 'Pago reportado', 'Pago en revisión', 'Pago parcial'];
+  var isOpenOrder = openStates.indexOf(ventaMatch.estado) !== -1;
+  var replaceItems = p.replace_items === true;
+
+  if (replaceItems) {
+    if (!allowAdminFields) {
+      return jsonOut('unauthorized', 'Solo el rol ADMIN puede modificar productos o montos de una venta.');
+    }
+    if (!isOpenOrder) {
+      return jsonOut(
+        'validation_error',
+        'Solo se pueden modificar productos o montos en ventas abiertas (estado actual: "' + ventaMatch.estado + '").'
+      );
+    }
+  }
+
+  var abonoCols = ensureRegistroVentasAbonoColumns(ventaMatch.sheet);
+  var rowNum = ventaMatch.rowNumber;
+  var sheetV = ventaMatch.sheet;
+  var changes = [];
+
+  // 1. Validación previa de datos de contacto y entrega
+  var nuevoCliente = ventaMatch.cliente;
+  if (p.cliente !== undefined) {
+    var cliClean = sanitizeCell(String(p.cliente || '').trim());
+    if (cliClean.length < 2) {
+      return jsonOut('validation_error', 'El nombre del cliente debe tener al menos 2 caracteres.');
+    }
+    nuevoCliente = cliClean;
+  }
+
+  var nuevoTelDisplay = ventaMatch.telefono;
+  if (p.telefono !== undefined) {
+    var rawTel = String(p.telefono || '').trim();
+    if (!rawTel) {
+      nuevoTelDisplay = '';
+    } else {
+      var telNorm = normalizePhone(rawTel);
+      if (!telNorm) {
+        return jsonOut('validation_error', 'WhatsApp del cliente inválido.');
+      }
+      nuevoTelDisplay = formatPhoneForSheet(telNorm);
+    }
+  }
+
+  var nuevaAgencia = p.agencia_envio !== undefined ? sanitizeCell(String(p.agencia_envio || 'Retiro en Tienda').trim()) : ventaMatch.agencia;
+  var nuevaDireccion = p.direccion !== undefined ? sanitizeCell(String(p.direccion || 'Retiro en Tienda').trim()) : ventaMatch.direccion;
+  var nuevaFechaLimite = p.fecha_limite !== undefined ? String(p.fecha_limite || '').trim() : ventaMatch.fechaLimite;
+  var nuevaNota = p.nota !== undefined ? sanitizeCell(String(p.nota || '').trim()) : ventaMatch.nota;
+
+  var nuevoVendedor = ventaMatch.vendedor;
+  if (p.vendedor !== undefined && String(p.vendedor || '').trim() !== '') {
+    if (!allowAdminFields && sanitizeCell(String(p.vendedor).trim()) !== ventaMatch.vendedor) {
+      return jsonOut('unauthorized', 'Solo el rol ADMIN puede reasignar el vendedor de una venta.');
+    }
+    if (allowAdminFields) {
+      nuevoVendedor = sanitizeCell(String(p.vendedor).trim());
+    }
+  }
+
+  // 2. Si el ADMIN reemplaza prendas / tallas / precios / descuento / envío en una venta abierta
+  var bal = _computeOrderPaidAndBalance(ss, codigo, [ventaMatch]);
+  var nuevoTotalUSD = bal.totalUSD;
+  var nuevoSaldoUSD = roundMoney2(Math.max(0, nuevoTotalUSD - bal.abonadoUSD));
+  var nuevoProductosTexto = ventaMatch.productos;
+  var estadoFinal = ventaMatch.estado;
+  var puntosAcreditados = 0;
+
+  if (replaceItems) {
+    var rawItems = Array.isArray(p.items) ? p.items : [];
+    if (rawItems.length === 0 || rawItems.length > 30) {
+      return jsonOut('validation_error', 'La venta debe tener entre 1 y 30 artículos.');
+    }
+
+    var catalogById = {};
+    var catSheet = ss.getSheetByName(SHEETS.CATALOGO);
+    if (catSheet && catSheet.getLastRow() >= 2) {
+      var hmC = getHeaderMap(catSheet);
+      var colCId = findColIndex(hmC, ['id', 'sku', 'codigo'], 0);
+      var colCNom = findColIndex(hmC, ['nombre', 'producto', 'titulo'], 1);
+      var colCPrec = findColIndex(hmC, ['preciousd', 'precio_usd', 'precio'], 3);
+      var catRows = catSheet.getRange(2, 1, catSheet.getLastRow() - 1, Math.max(hmC.count, 4)).getValues();
+      for (var c = 0; c < catRows.length; c++) {
+        var cid = String(catRows[c][colCId] || '').trim();
+        if (!cid) continue;
+        catalogById[cid.toLowerCase()] = {
+          id: cid,
+          nombre: String(catRows[c][colCNom] || cid).trim(),
+          precioUSD: roundMoney2(parseMoney(catRows[c][colCPrec]))
+        };
+      }
+    }
+
+    var subtotalUSD = 0;
+    var itemsConStock = [];
+    var descripcionPartes = [];
+
+    for (var i = 0; i < rawItems.length; i++) {
+      var it = rawItems[i] || {};
+      var itemId = String(it.id || '').trim();
+      var catMatch = itemId ? catalogById[itemId.toLowerCase()] : null;
+      var nombreIt = sanitizeCell(String(it.nombre || (catMatch ? catMatch.nombre : '')).trim());
+      var tallaIt = sanitizeCell(String(it.talla || '').trim());
+      var cantidadIt = parseInt(it.cantidad, 10);
+      var precioIt = roundMoney2(
+        it.precio_usd !== undefined && it.precio_usd !== null && it.precio_usd !== ''
+          ? parseMoney(it.precio_usd)
+          : catMatch
+            ? catMatch.precioUSD
+            : 0
+      );
+
+      if (!nombreIt) {
+        return jsonOut('validation_error', 'Uno de los artículos editados no tiene nombre válido.');
+      }
+      if (!cantidadIt || cantidadIt < 1 || cantidadIt > 50) {
+        return jsonOut('validation_error', 'Cantidad inválida para "' + nombreIt + '" (1 a 50).');
+      }
+      if (precioIt <= 0) {
+        return jsonOut('validation_error', 'El precio USD para "' + nombreIt + '" debe ser mayor a 0.');
+      }
+
+      subtotalUSD = roundMoney2(subtotalUSD + precioIt * cantidadIt);
+      var tallaTxt = tallaIt ? ' (Talla: ' + tallaIt + ')' : '';
+      descripcionPartes.push(cantidadIt + 'x ' + nombreIt + tallaTxt + ' [$' + precioIt.toFixed(2) + ']');
+
+      var descontarStock = it.descontar_stock !== false && Boolean(itemId && catMatch);
+      if (descontarStock) {
+        itemsConStock.push({
+          id: catMatch.id,
+          nombre: catMatch.nombre,
+          talla: tallaIt,
+          cantidad: cantidadIt
+        });
+      }
+    }
+
+    var descUSD = roundMoney2(Math.max(0, parseMoney(p.descuento_usd || 0)));
+    var envUSD = roundMoney2(Math.max(0, parseMoney(p.envio_usd || 0)));
+    nuevoTotalUSD = roundMoney2(subtotalUSD - descUSD + envUSD);
+    if (nuevoTotalUSD <= 0) {
+      return jsonOut('validation_error', 'El nuevo total de la venta debe ser mayor a $0.00 USD.');
+    }
+    if (nuevoTotalUSD + 0.001 < bal.abonadoUSD) {
+      return jsonOut(
+        'validation_error',
+        'El nuevo total ($' +
+          nuevoTotalUSD.toFixed(2) +
+          ') no puede ser menor a lo ya abonado ($' +
+          bal.abonadoUSD.toFixed(2) +
+          '). Si debes devolver dinero, utiliza el estado Reembolsado.'
+      );
+    }
+
+    // Intercambio atómico de reservas con rollback automático si falta stock en los nuevos artículos
+    var prevReservations = [];
+    var resSheetPrev = ss.getSheetByName(SHEETS.INVENTORY_RESERVATIONS);
+    if (resSheetPrev && resSheetPrev.getLastRow() >= 2) {
+      var prevRows = resSheetPrev.getRange(2, 1, resSheetPrev.getLastRow() - 1, 6).getValues();
+      for (var pr = 0; pr < prevRows.length; pr++) {
+        if (String(prevRows[pr][0] || '').trim().toUpperCase() !== codigo) continue;
+        var prSt = String(prevRows[pr][5] || '').trim().toUpperCase();
+        if (prSt === 'RESERVADO' || prSt === 'CONFIRMADO') {
+          prevReservations.push({
+            id: String(prevRows[pr][1] || '').trim(),
+            nombre: String(prevRows[pr][2] || '').trim(),
+            talla: String(prevRows[pr][3] || '').trim(),
+            cantidad: Math.max(0, parseInt(prevRows[pr][4], 10) || 0)
+          });
+        }
+      }
+    }
+
+    _releaseInventoryUnlocked(ss, codigo);
+    if (itemsConStock.length > 0) {
+      var newStockRes = _reserveInventoryUnlocked(ss, codigo, itemsConStock, { allowAppend: true });
+      if (!newStockRes.ok) {
+        if (prevReservations.length > 0) {
+          try {
+            _reserveInventoryUnlocked(ss, codigo, prevReservations, { allowAppend: true });
+          } catch (rbErr) {
+            Logger.log('MAVIKO edit rollback stock error (' + codigo + '): ' + rbErr.message);
+          }
+        }
+        return jsonOut('validation_error', newStockRes.message);
+      }
+    }
+
+    nuevoProductosTexto = descripcionPartes.join(' | ');
+    nuevoSaldoUSD = roundMoney2(Math.max(0, nuevoTotalUSD - bal.abonadoUSD));
+
+    if (nuevoTotalUSD !== bal.totalUSD) {
+      changes.push('Total: $' + bal.totalUSD.toFixed(2) + ' -> $' + nuevoTotalUSD.toFixed(2));
+    }
+    if (nuevoProductosTexto !== ventaMatch.productos) {
+      changes.push('Productos actualizados');
+    }
+
+    sheetV.getRange(rowNum, ventaMatch.colTotal + 1).setValue(nuevoTotalUSD);
+    if (ventaMatch.tasaBCV > 0 && ventaMatch.colTotalBS !== -1) {
+      sheetV.getRange(rowNum, ventaMatch.colTotalBS + 1).setValue(roundMoney2(nuevoTotalUSD * ventaMatch.tasaBCV));
+    }
+    sheetV.getRange(rowNum, ventaMatch.colProductos + 1).setValue(sanitizeCell(nuevoProductosTexto));
+    sheetV.getRange(rowNum, abonoCols.colAbonado + 1).setValue(bal.abonadoUSD);
+    sheetV.getRange(rowNum, abonoCols.colSaldo + 1).setValue(nuevoSaldoUSD);
+  }
+
+  // 3. Escribir cambios de cliente / entrega / notas (sin tocar jamás Col Q comision_usd)
+  if (nuevoCliente !== ventaMatch.cliente && ventaMatch.colCliente !== -1) {
+    sheetV.getRange(rowNum, ventaMatch.colCliente + 1).setValue(nuevoCliente);
+    changes.push('Cliente: ' + ventaMatch.cliente + ' -> ' + nuevoCliente);
+  }
+  if (nuevoTelDisplay !== ventaMatch.telefono && ventaMatch.colTelefono !== -1) {
+    sheetV.getRange(rowNum, ventaMatch.colTelefono + 1).setValue(nuevoTelDisplay);
+    changes.push('Teléfono actualizado');
+  }
+  if (nuevaAgencia !== ventaMatch.agencia && ventaMatch.colAgencia !== -1) {
+    sheetV.getRange(rowNum, ventaMatch.colAgencia + 1).setValue(nuevaAgencia);
+    changes.push('Entrega: ' + ventaMatch.agencia + ' -> ' + nuevaAgencia);
+  }
+  if (nuevaDireccion !== ventaMatch.direccion && ventaMatch.colDireccion !== -1) {
+    sheetV.getRange(rowNum, ventaMatch.colDireccion + 1).setValue(nuevaDireccion);
+    changes.push('Dirección actualizada');
+  }
+  if (nuevoVendedor !== ventaMatch.vendedor && ventaMatch.colVendedor !== -1) {
+    sheetV.getRange(rowNum, ventaMatch.colVendedor + 1).setValue(nuevoVendedor);
+    changes.push('Vendedor: ' + ventaMatch.vendedor + ' -> ' + nuevoVendedor);
+  }
+  if (nuevaFechaLimite !== ventaMatch.fechaLimite && abonoCols.colFechaLimite !== -1) {
+    sheetV.getRange(rowNum, abonoCols.colFechaLimite + 1).setValue(nuevaFechaLimite);
+    changes.push('Fecha límite: ' + (ventaMatch.fechaLimite || '—') + ' -> ' + (nuevaFechaLimite || '—'));
+  }
+  var targetColNota = abonoCols.colNotas !== -1 ? abonoCols.colNotas : !abonoCols.colQIsComision ? 16 : -1;
+  if (nuevaNota !== ventaMatch.nota && targetColNota !== -1) {
+    sheetV.getRange(rowNum, targetColNota + 1).setValue(nuevaNota);
+    changes.push('Nota actualizada');
+  }
+
+  SpreadsheetApp.flush();
+
+  // 4. Si tras ajustar el total quedó liquidado el 100% con lo ya abonado, cerrar automáticamente
+  if (replaceItems && bal.abonadoUSD > 0 && nuevoSaldoUSD <= 0.009) {
+    var confEdit = JSON.parse(
+      _confirmPaymentUnlocked(ss, {
+        codigo_pedido: codigo,
+        operador: operador,
+        motivo: 'Saldo cubierto al 100% tras edición de venta',
+        _fromInstallmentCompletion: true
+      }).getContent()
+    );
+    estadoFinal = 'Pago confirmado';
+    puntosAcreditados = Number((confEdit.data && confEdit.data.puntosAcreditados) || 0);
+  }
+
+  recordAudit(
+    ss,
+    'ORDER_EDITED',
+    codigo,
+    operador,
+    changes.length > 0 ? changes.join(' | ') : 'Edición confirmada sin cambios visibles'
+  );
+
+  return jsonOut('success', 'Venta ' + codigo + ' actualizada correctamente.', {
+    codigo_pedido: codigo,
+    cliente: nuevoCliente,
+    telefono: nuevoTelDisplay,
+    agencia: nuevaAgencia,
+    direccion: nuevaDireccion,
+    vendedor: nuevoVendedor,
+    fechaLimite: nuevaFechaLimite,
+    nota: nuevaNota,
+    productos: nuevoProductosTexto,
+    totalUSD: nuevoTotalUSD,
+    abonadoUSD: bal.abonadoUSD,
+    saldoPendienteUSD: nuevoSaldoUSD,
+    estado: estadoFinal,
+    puntosAcreditados: puntosAcreditados,
+    changes: changes
   });
 }
 

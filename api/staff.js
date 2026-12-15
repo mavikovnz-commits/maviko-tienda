@@ -32,6 +32,7 @@ const { callAppsScript } = require('./_lib/appsScriptClient');
 const SELLER_ALLOWED_ACTIONS = new Set([
   'create_direct_sale',
   'add_items_to_order',
+  'edit_order',
   'register_installment',
   'generate_receipt'
 ]);
@@ -384,6 +385,65 @@ function createHandler(deps = {}) {
       payload.metodo_pago = sanitizeForSheet(body?.metodo_pago || 'Pago Móvil', 50);
       payload.referencia = sanitizeForSheet(body?.referencia || '', 60);
       payload.nota = sanitizeForSheet(body?.nota || '', 200);
+    } else if (action === 'edit_order') {
+      const codigoPedido = cleanText(body?.codigo_pedido, 64).toUpperCase();
+      if (!isValidOrderCode(codigoPedido)) {
+        return sendJson(res, 400, 'validation_error', 'Código de pedido inválido.');
+      }
+      const isAdmin = session.role === 'ADMIN';
+      const replaceItems = body?.replace_items === true;
+      if (!isAdmin && (replaceItems || body?.vendedor !== undefined)) {
+        return sendJson(res, 403, 'unauthorized', 'Solo el rol ADMIN puede editar productos, montos o vendedor.');
+      }
+      payload.codigo_pedido = codigoPedido;
+      payload.allow_admin_fields = isAdmin;
+
+      if (body?.cliente !== undefined) {
+        const cliente = sanitizeForSheet(body.cliente, 100);
+        if (cliente.length < 2) {
+          return sendJson(res, 400, 'validation_error', 'Ingresa el nombre del cliente (mínimo 2 caracteres).');
+        }
+        payload.cliente = cliente;
+      }
+      if (body?.telefono !== undefined) {
+        const rawTel = String(body.telefono || '').trim();
+        const telNorm = rawTel ? normalizePhone(rawTel) : '';
+        if (rawTel && !telNorm) {
+          return sendJson(res, 400, 'validation_error', 'WhatsApp del cliente inválido.');
+        }
+        payload.telefono = telNorm;
+      }
+      if (body?.agencia_envio !== undefined) {
+        payload.agencia_envio = sanitizeForSheet(body.agencia_envio || 'Retiro en Tienda', 60);
+      }
+      if (body?.direccion !== undefined) {
+        payload.direccion = sanitizeForSheet(body.direccion || 'Retiro en Tienda', 220);
+      }
+      if (body?.fecha_limite !== undefined) {
+        payload.fecha_limite = cleanText(body.fecha_limite || '', 20);
+      }
+      if (body?.nota !== undefined) {
+        payload.nota = sanitizeForSheet(body.nota || '', 200);
+      }
+      if (isAdmin && body?.vendedor !== undefined) {
+        payload.vendedor = sanitizeForSheet(body.vendedor || '', 60);
+      }
+      if (isAdmin && replaceItems) {
+        if (!Array.isArray(body?.items) || body.items.length === 0 || body.items.length > 30) {
+          return sendJson(res, 400, 'validation_error', 'Incluye entre 1 y 30 artículos válidos.');
+        }
+        payload.replace_items = true;
+        payload.items = body.items.map((it) => ({
+          id: cleanText(it?.id || '', 60),
+          nombre: sanitizeForSheet(it?.nombre || '', 120),
+          talla: sanitizeForSheet(it?.talla || '', 40),
+          cantidad: Number(it?.cantidad || 0),
+          precio_usd: Number(it?.precio_usd || 0),
+          descontar_stock: it?.descontar_stock !== false
+        }));
+        payload.descuento_usd = Number(body?.descuento_usd || 0);
+        payload.envio_usd = Number(body?.envio_usd || 0);
+      }
     } else if (action === 'register_installment') {
       const codigoPedido = cleanText(body?.codigo_pedido, 64).toUpperCase();
       if (!isValidOrderCode(codigoPedido)) {

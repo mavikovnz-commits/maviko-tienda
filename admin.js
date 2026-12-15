@@ -13,8 +13,169 @@
     searchQ: '',
     tasaBCV: 0,
     staffUsers: [],
-    pendingSaleRequestId: null
+    pendingSaleRequestId: null,
+    draftRestoredUser: null
   };
+
+  function getDraftStorageKey() {
+    const u = STATE.user && STATE.user.username ? STATE.user.username : '';
+    return u ? `maviko_admin_draft_v1_${u}` : '';
+  }
+
+  function formatDraftTime(ts) {
+    try {
+      const d = new Date(ts);
+      if (Number.isNaN(d.getTime())) return '';
+      return d.toLocaleTimeString('es-VE', { hour: '2-digit', minute: '2-digit' });
+    } catch {
+      return '';
+    }
+  }
+
+  function updateDraftBar(savedAt) {
+    const bar = $('posDraftBar');
+    const txt = $('posDraftTxt');
+    if (!bar) return;
+    if (!savedAt) {
+      bar.classList.add('hidden');
+      return;
+    }
+    const hm = formatDraftTime(savedAt);
+    if (txt) {
+      txt.textContent = hm
+        ? `Borrador guardado automáticamente (${hm}) · No descuenta stock hasta registrar`
+        : 'Borrador guardado automáticamente · No descuenta stock hasta registrar';
+    }
+    bar.classList.remove('hidden');
+  }
+
+  function collectPosDraft() {
+    return {
+      cart: Array.isArray(STATE.cart) ? STATE.cart.slice() : [],
+      cliente: $('posCliente')?.value || '',
+      telefono: $('posTel')?.value || '',
+      agencia: $('posAgencia')?.value || 'Retiro en Tienda',
+      direccion: $('posDir')?.value || 'Retiro en Tienda',
+      vendedor: $('posVend')?.value || '',
+      modoPago: $('posModoPago')?.value || 'parcial',
+      metodo: $('posMetodo')?.value || 'Pago Móvil',
+      fechaLim: $('posFechaLim')?.value || '',
+      tasa: $('posTasa')?.value || '',
+      bs: $('posBs')?.value || '',
+      abonoUsd: $('posAbonoUsd')?.value || '0',
+      ref: $('posRef')?.value || '',
+      nota: $('posNota')?.value || '',
+      desc: $('posDesc')?.value || '0',
+      envio: $('posEnvio')?.value || '0',
+      savedAt: Date.now()
+    };
+  }
+
+  function hasMeaningfulDraft(d) {
+    if (!d || typeof d !== 'object') return false;
+    if (Array.isArray(d.cart) && d.cart.length > 0) return true;
+    if (String(d.cliente || '').trim()) return true;
+    if (String(d.telefono || '').trim()) return true;
+    if (String(d.ref || '').trim()) return true;
+    if (String(d.nota || '').trim()) return true;
+    if (String(d.fechaLim || '').trim()) return true;
+    if (Number(d.desc || 0) > 0 || Number(d.envio || 0) > 0 || Number(d.bs || 0) > 0 || Number(d.abonoUsd || 0) > 0) return true;
+    if (d.agencia && d.agencia !== 'Retiro en Tienda') return true;
+    if (String(d.direccion || '').trim() && String(d.direccion || '').trim() !== 'Retiro en Tienda') return true;
+    return false;
+  }
+
+  function savePosDraft() {
+    const key = getDraftStorageKey();
+    if (!key) return;
+    try {
+      const draft = collectPosDraft();
+      if (!hasMeaningfulDraft(draft)) {
+        localStorage.removeItem(key);
+        updateDraftBar(null);
+        return;
+      }
+      localStorage.setItem(key, JSON.stringify(draft));
+      updateDraftBar(draft.savedAt);
+    } catch {}
+  }
+
+  function clearPosDraft(resetForm = false) {
+    const key = getDraftStorageKey();
+    if (key) {
+      try { localStorage.removeItem(key); } catch {}
+    }
+    updateDraftBar(null);
+    if (resetForm) {
+      STATE.cart = [];
+      STATE.pendingSaleRequestId = null;
+      if ($('posCliente')) $('posCliente').value = '';
+      if ($('posTel')) $('posTel').value = '';
+      if ($('posAgencia')) $('posAgencia').value = 'Retiro en Tienda';
+      if ($('posDir')) $('posDir').value = 'Retiro en Tienda';
+      if ($('posModoPago')) $('posModoPago').value = 'parcial';
+      if ($('posMetodo')) $('posMetodo').value = 'Pago Móvil';
+      if ($('posFechaLim')) $('posFechaLim').value = '';
+      if ($('posBs')) $('posBs').value = '';
+      if ($('posAbonoUsd')) $('posAbonoUsd').value = '0';
+      if ($('posRef')) $('posRef').value = '';
+      if ($('posNota')) $('posNota').value = '';
+      if ($('posDesc')) $('posDesc').value = '0';
+      if ($('posEnvio')) $('posEnvio').value = '0';
+      if ($('posVend') && STATE.user) {
+        $('posVend').value = STATE.user.vendedorId || STATE.user.username;
+      }
+      if ($('posTasa') && STATE.tasaBCV > 0) {
+        $('posTasa').value = STATE.tasaBCV.toFixed(2);
+      }
+      renderPosCart(true);
+    }
+  }
+
+  function restorePosDraftIfAny() {
+    if (!STATE.user || STATE.draftRestoredUser === STATE.user.username) return;
+    STATE.draftRestoredUser = STATE.user.username;
+    const key = getDraftStorageKey();
+    if (!key) return;
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) return;
+      const d = JSON.parse(raw);
+      if (!hasMeaningfulDraft(d)) return;
+
+      STATE.cart = Array.isArray(d.cart)
+        ? d.cart
+            .filter((it) => it && it.nombre && Number(it.cantidad) > 0 && Number(it.precio_usd) > 0)
+            .map((it) => ({
+              id: String(it.id || ''),
+              nombre: String(it.nombre),
+              talla: String(it.talla || ''),
+              cantidad: Number(it.cantidad) || 1,
+              precio_usd: Number(it.precio_usd) || 0,
+              descontar_stock: it.descontar_stock !== false
+            }))
+        : [];
+      if ($('posCliente')) $('posCliente').value = d.cliente || '';
+      if ($('posTel')) $('posTel').value = d.telefono || '';
+      if ($('posAgencia') && d.agencia) $('posAgencia').value = d.agencia;
+      if ($('posDir')) $('posDir').value = d.direccion || 'Retiro en Tienda';
+      if ($('posVend') && STATE.user.role === 'ADMIN' && d.vendedor) $('posVend').value = d.vendedor;
+      if ($('posModoPago') && d.modoPago) $('posModoPago').value = d.modoPago;
+      if ($('posMetodo') && d.metodo) $('posMetodo').value = d.metodo;
+      if ($('posFechaLim')) $('posFechaLim').value = d.fechaLim || '';
+      if ($('posTasa') && d.tasa) $('posTasa').value = d.tasa;
+      if ($('posBs')) $('posBs').value = d.bs || '';
+      if ($('posAbonoUsd') && d.abonoUsd !== undefined) $('posAbonoUsd').value = d.abonoUsd;
+      if ($('posRef')) $('posRef').value = d.ref || '';
+      if ($('posNota')) $('posNota').value = d.nota || '';
+      if ($('posDesc')) $('posDesc').value = d.desc || '0';
+      if ($('posEnvio')) $('posEnvio').value = d.envio || '0';
+
+      renderPosCart(true);
+      updateDraftBar(d.savedAt || Date.now());
+      showToast('Borrador de venta recuperado automáticamente.');
+    } catch {}
+  }
 
   function generateRequestId() {
     if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -267,10 +428,14 @@
 
     const vendInput = $('posVend');
     if (vendInput) {
-      vendInput.value = STATE.user.vendedorId || STATE.user.username;
+      if (!isAdmin || !vendInput.value.trim()) {
+        vendInput.value = STATE.user.vendedorId || STATE.user.username;
+      }
       vendInput.readOnly = !isAdmin;
       vendInput.title = isAdmin ? 'Puedes asignar cualquier vendedor' : 'Atribuido automáticamente a tu usuario';
     }
+
+    restorePosDraftIfAny();
 
     $('kpiOpen').textContent = String(STATE.summary.abiertasCount || 0);
     $('kpiSaldo').textContent = `$${Number(STATE.summary.saldoPendienteTotalUSD || 0).toFixed(2)}`;
@@ -328,11 +493,12 @@
     $('posSaldoLbl').textContent = `$${sal.toFixed(2)} USD`;
   }
 
-  function renderPosCart() {
+  function renderPosCart(skipDraftSave = false) {
     const box = $('posCartList');
     if (!STATE.cart.length) {
       box.innerHTML = '<p class="muted" style="font-size:12px;margin:4px 0 0">Aún no has agregado productos.</p>';
       recalcPos();
+      if (!skipDraftSave) savePosDraft();
       return;
     }
     box.innerHTML = STATE.cart
@@ -352,6 +518,7 @@
       )
       .join('');
     recalcPos();
+    if (!skipDraftSave) savePosDraft();
   }
 
   async function submitDirectSale() {
@@ -435,17 +602,8 @@
       showToast('Comprobante copiado.');
     });
 
-    // Reset formulario
-    STATE.cart = [];
-    $('posCliente').value = '';
-    $('posTel').value = '';
-    $('posRef').value = '';
-    $('posNota').value = '';
-    $('posDesc').value = '0';
-    $('posEnvio').value = '0';
-    $('posBs').value = '';
-    $('posAbonoUsd').value = '0';
-    renderPosCart();
+    // Reset formulario y borrar borrador
+    clearPosDraft(true);
     syncPanel();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
@@ -524,6 +682,7 @@
             ${!o.esCerrado ? `<button type="button" class="btn btn-soft btn-sm" data-act="add-items" data-code="${esc(o.codigo)}">+ Sumar Prenda</button>` : ''}
             ${isAdmin && !o.esCerrado && o.estado !== 'Pago parcial' ? `<button type="button" class="btn btn-dark btn-sm" data-act="confirm-web" data-code="${esc(o.codigo)}">Confirmar Pago</button>` : ''}
             <button type="button" class="btn btn-soft btn-sm" data-act="gen-pdf" data-code="${esc(o.codigo)}">Descargar PDF</button>
+            ${!['Cancelado', 'Reembolsado'].includes(o.estado) ? `<button type="button" class="btn btn-soft btn-sm" data-act="edit" data-code="${esc(o.codigo)}">Editar</button>` : ''}
             ${o.reciboPdfUrl ? `<a href="${esc(o.reciboPdfUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-soft btn-sm">Drive ↗</a>` : ''}
             <a href="${waLink(o.telefono, waMsg)}" target="_blank" rel="noopener noreferrer" class="btn btn-soft btn-sm">WhatsApp</a>
             ${isAdmin && !['Cancelado', 'Reembolsado'].includes(o.estado) ? `<button type="button" class="btn btn-soft btn-sm" data-act="status" data-code="${esc(o.codigo)}">Estado / Guía</button>` : ''}
@@ -798,6 +957,345 @@
     };
   }
 
+  function parseOrderItemsForEdit(order) {
+    const reservedPool = Array.isArray(order.reservedItems)
+      ? order.reservedItems.map((r) => ({ ...r, used: false }))
+      : [];
+    const parts = String(order.productos || '')
+      .split(/\s*\|\s*/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const parsed = [];
+    for (const seg of parts) {
+      let rest = seg;
+      let cantidad = 1;
+      const qtyM = rest.match(/^(\d+)\s*x\s+/i);
+      if (qtyM) {
+        cantidad = Math.max(1, parseInt(qtyM[1], 10) || 1);
+        rest = rest.slice(qtyM[0].length);
+      }
+      let precio = 0;
+      const prM = rest.match(/\[\$([0-9]+(?:[.,][0-9]+)?)\]\s*$/);
+      if (prM) {
+        precio = parseFloat(prM[1].replace(',', '.')) || 0;
+        rest = rest.slice(0, prM.index).trim();
+      }
+      let talla = '';
+      const talM = rest.match(/\(Talla:\s*([^)]+)\)\s*$/i);
+      if (talM) {
+        talla = talM[1].trim();
+        rest = rest.slice(0, talM.index).trim();
+      }
+      const nombre = rest.trim() || seg;
+      const nomLow = nombre.toLowerCase();
+      const talLow = talla.toLowerCase();
+
+      // Buscar coincidencia con reservas activas o catálogo en vivo para preservar ID de inventario
+      let matchedId = '';
+      let descontarStock = false;
+      const resMatch = reservedPool.find(
+        (r) => !r.used && r.nombre.toLowerCase() === nomLow && (!talLow || r.talla.toLowerCase() === talLow || r.talla === '')
+      );
+      if (resMatch) {
+        resMatch.used = true;
+        matchedId = resMatch.id;
+        descontarStock = true;
+        if (!talla && resMatch.talla) talla = resMatch.talla;
+      } else {
+        const catMatch = STATE.catalog.find((c) => c.nombre.toLowerCase() === nomLow);
+        if (catMatch) {
+          matchedId = catMatch.id;
+          descontarStock = reservedPool.length === 0 ? false : true;
+          if (!(precio > 0)) precio = Number(catMatch.precioUSD) || 0;
+        }
+      }
+
+      parsed.push({
+        id: matchedId,
+        nombre,
+        talla,
+        cantidad,
+        precio_usd: precio > 0 ? precio : 0,
+        descontar_stock: descontarStock
+      });
+    }
+    return parsed;
+  }
+
+  function openEditOrderModal(order) {
+    const isAdmin = STATE.user?.role === 'ADMIN';
+    const canEditItems = isAdmin && !order.esCerrado;
+    const editItems = canEditItems ? parseOrderItemsForEdit(order) : [];
+    const subParsed = editItems.reduce((a, b) => a + b.precio_usd * b.cantidad, 0);
+    const diffInitial = Math.round((subParsed - Number(order.totalUSD || 0)) * 100) / 100;
+    const initDesc = diffInitial > 0.009 ? diffInitial : 0;
+    const initEnvio = diffInitial < -0.009 ? Math.abs(diffInitial) : 0;
+
+    const agencias = [
+      'Retiro en Tienda',
+      'Delivery Local',
+      'MRW (Cobro en Destino)',
+      'Zoom (Cobro en Destino)',
+      'Tealca (Cobro en Destino)'
+    ];
+    if (order.agencia && !agencias.includes(order.agencia)) {
+      agencias.unshift(order.agencia);
+    }
+
+    openModal(`
+      <div class="flex-between" style="margin-bottom:10px">
+        <strong style="font-size:16px">Editar Venta · <span class="mono" style="color:var(--accent)">${esc(order.codigo)}</span></strong>
+        <button type="button" class="btn btn-soft btn-sm" id="mClose">✕</button>
+      </div>
+      <div class="muted" style="font-size:12px;margin-bottom:10px">
+        Estado: <strong>${esc(order.estado)}</strong> · Total actual: <strong>$${order.totalUSD.toFixed(2)}</strong> · Abonado: <strong>$${order.abonadoUSD.toFixed(2)}</strong>
+      </div>
+      <div id="mErr" class="alert alert-err hidden"></div>
+
+      <div class="grid2">
+        <div><label>Cliente *</label><input id="eCli" value="${esc(order.cliente || '')}" /></div>
+        <div><label>WhatsApp</label><input id="eTel" type="tel" value="${esc(order.telefono || '')}" placeholder="04121234567" /></div>
+      </div>
+      <div class="grid2" style="margin-top:8px">
+        <div>
+          <label>Modalidad Entrega</label>
+          <select id="eAg">${agencias.map((a) => `<option value="${esc(a)}" ${a === order.agencia ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select>
+        </div>
+        <div><label>Fecha Límite</label><input id="eLim" type="date" value="${esc(order.fechaLimite || '')}" /></div>
+      </div>
+      <div style="margin-top:8px"><label>Dirección / Destino</label><input id="eDir" value="${esc(order.direccion || '')}" /></div>
+      <div class="${isAdmin ? 'grid2' : ''}" style="margin-top:8px">
+        ${isAdmin ? `<div><label>Vendedor (ADMIN)</label><input id="eVend" value="${esc(order.vendedor || '')}" /></div>` : ''}
+        <div><label>Nota interna</label><input id="eNota" value="${esc(order.nota || '')}" placeholder="Opcional" /></div>
+      </div>
+
+      ${canEditItems ? `
+        <div style="margin-top:12px;padding-top:10px;border-top:1px dashed var(--border)">
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;color:var(--accent);font-weight:700;font-size:12.5px;margin-bottom:8px">
+            <input id="eModItems" type="checkbox" style="width:auto" />
+            Modificar prendas, tallas, precios o descuento/envío (recalcula stock y saldo)
+          </label>
+          <div id="eItemsPanel" class="hidden">
+            <div id="eItemsList"></div>
+            <div style="margin-top:8px;padding:10px;background:var(--card);border:1px solid var(--border);border-radius:12px">
+              <div style="font-size:11.5px;font-weight:700;color:var(--muted);margin-bottom:6px">+ Agregar prenda del catálogo</div>
+              <input id="eSearchCat" type="search" placeholder="Filtrar producto..." style="margin-bottom:6px" />
+              <div class="grid2">
+                <div><select id="eCatProd"></select></div>
+                <div><select id="eCatTalla"></select></div>
+              </div>
+              <div class="grid3" style="margin-top:6px">
+                <div><input id="eCatQty" type="number" min="1" max="50" value="1" /></div>
+                <div><input id="eCatPrec" type="number" step="0.01" min="0.01" /></div>
+                <div><button type="button" class="btn btn-dark btn-full btn-sm" id="eAddCatBtn">+ Agregar</button></div>
+              </div>
+              <details style="margin-top:8px">
+                <summary style="cursor:pointer;font-size:11.5px;color:var(--accent);font-weight:600">+ Artículo manual</summary>
+                <div class="grid3" style="margin-top:6px">
+                  <input id="eManNom" placeholder="Nombre" />
+                  <input id="eManTal" placeholder="Talla" />
+                  <input id="eManPre" type="number" step="0.01" placeholder="USD" />
+                </div>
+                <div style="text-align:right;margin-top:6px"><button type="button" class="btn btn-soft btn-sm" id="eAddManBtn">Añadir manual</button></div>
+              </details>
+            </div>
+            <div class="grid2" style="margin-top:8px">
+              <div><label>Descuento (USD)</label><input id="eDesc" type="number" step="0.01" min="0" value="${initDesc.toFixed(2)}" /></div>
+              <div><label>Envío / Delivery (USD)</label><input id="eEnvio" type="number" step="0.01" min="0" value="${initEnvio.toFixed(2)}" /></div>
+            </div>
+            <div id="eTotalsBox" style="margin-top:8px;padding:8px 10px;background:var(--card);border:1px solid var(--border);border-radius:10px;font-size:12px"></div>
+          </div>
+        </div>
+      ` : ''}
+
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px">
+        <button type="button" class="btn btn-soft" id="mCancel">Cancelar</button>
+        <button type="button" class="btn btn-accent" id="mSave">Guardar Cambios</button>
+      </div>
+    `);
+
+    $('mClose').onclick = closeModal;
+    $('mCancel').onclick = closeModal;
+
+    if (canEditItems) {
+      let filteredEditCat = STATE.catalog.slice();
+
+      const updateEditTotals = () => {
+        const sub = editItems.reduce((a, b) => a + Number(b.precio_usd || 0) * Number(b.cantidad || 0), 0);
+        const desc = Math.max(0, parseFloat($('eDesc').value) || 0);
+        const env = Math.max(0, parseFloat($('eEnvio').value) || 0);
+        const tot = Math.max(0, Math.round((sub - desc + env) * 100) / 100);
+        const sal = Math.round((tot - order.abonadoUSD) * 100) / 100;
+        const invalidBelowPaid = tot + 0.001 < order.abonadoUSD;
+        $('eTotalsBox').innerHTML = `
+          <div class="flex-between">
+            <span>Nuevo Total: <strong>$${tot.toFixed(2)} USD</strong></span>
+            <span>Abonado: <strong>$${order.abonadoUSD.toFixed(2)}</strong></span>
+            <span style="color:${invalidBelowPaid ? 'var(--err)' : 'var(--accent)'};font-weight:700">
+              ${invalidBelowPaid ? 'Total menor a lo abonado' : `Nuevo Saldo: $${Math.max(0, sal).toFixed(2)}`}
+            </span>
+          </div>
+        `;
+      };
+
+      const renderEditItems = () => {
+        const box = $('eItemsList');
+        if (!editItems.length) {
+          box.innerHTML = '<p class="muted" style="font-size:12px">Agrega al menos 1 prenda.</p>';
+          updateEditTotals();
+          return;
+        }
+        box.innerHTML = editItems
+          .map(
+            (it, idx) => `
+          <div class="cart-row" style="flex-direction:column;align-items:stretch;gap:6px">
+            <div class="flex-between">
+              <div>
+                <strong>${esc(it.nombre)}</strong>
+                ${it.talla ? `<span class="muted">(${esc(it.talla)})</span>` : ''}
+                <span class="badge ${it.descontar_stock ? 'badge-accent' : ''}">${it.descontar_stock ? 'Stock' : 'Manual'}</span>
+              </div>
+              <button type="button" class="btn btn-danger btn-sm" data-e-rm="${idx}">✕</button>
+            </div>
+            <div class="grid2">
+              <div><label>Cant.</label><input type="number" min="1" max="50" value="${it.cantidad}" data-e-qty="${idx}" /></div>
+              <div><label>Precio Unit. (USD)</label><input type="number" step="0.01" min="0.01" value="${Number(it.precio_usd || 0).toFixed(2)}" data-e-pr="${idx}" /></div>
+            </div>
+          </div>`
+          )
+          .join('');
+
+        box.querySelectorAll('[data-e-rm]').forEach((b) => {
+          b.onclick = () => {
+            editItems.splice(Number(b.dataset.eRm), 1);
+            renderEditItems();
+          };
+        });
+        box.querySelectorAll('[data-e-qty]').forEach((inp) => {
+          inp.oninput = () => {
+            editItems[Number(inp.dataset.eQty)].cantidad = Math.max(1, parseInt(inp.value, 10) || 1);
+            updateEditTotals();
+          };
+        });
+        box.querySelectorAll('[data-e-pr]').forEach((inp) => {
+          inp.oninput = () => {
+            editItems[Number(inp.dataset.ePr)].precio_usd = Math.max(0, parseFloat(inp.value) || 0);
+            updateEditTotals();
+          };
+        });
+        updateEditTotals();
+      };
+
+      const syncEditCatTallas = () => {
+        const p = filteredEditCat[parseInt($('eCatProd').value, 10)];
+        if (!p) {
+          $('eCatTalla').innerHTML = '';
+          return;
+        }
+        $('eCatPrec').value = Number(p.precioUSD).toFixed(2);
+        $('eCatTalla').innerHTML = (p.tallas || [])
+          .map((t) => `<option value="${esc(t.talla)}">${esc(t.talla)} (${t.qty})</option>`)
+          .join('');
+      };
+
+      const filterEditCat = () => {
+        const q = ($('eSearchCat').value || '').trim().toLowerCase();
+        filteredEditCat = q ? STATE.catalog.filter((p) => `${p.id} ${p.nombre}`.toLowerCase().includes(q)) : STATE.catalog.slice();
+        $('eCatProd').innerHTML = filteredEditCat.length
+          ? filteredEditCat.map((p, i) => `<option value="${i}">${esc(p.nombre)} — $${Number(p.precioUSD).toFixed(2)} (Disp: ${p.stockTotal})</option>`).join('')
+          : '<option value="">Sin coincidencias</option>';
+        syncEditCatTallas();
+      };
+
+      $('eModItems').onchange = () => {
+        $('eItemsPanel').classList.toggle('hidden', !$('eModItems').checked);
+      };
+      $('eSearchCat').oninput = filterEditCat;
+      $('eCatProd').onchange = syncEditCatTallas;
+      $('eDesc').oninput = updateEditTotals;
+      $('eEnvio').oninput = updateEditTotals;
+
+      $('eAddCatBtn').onclick = () => {
+        const p = filteredEditCat[parseInt($('eCatProd').value, 10)];
+        if (!p) return;
+        editItems.push({
+          id: p.id,
+          nombre: p.nombre,
+          talla: $('eCatTalla').value,
+          cantidad: Math.max(1, parseInt($('eCatQty').value, 10) || 1),
+          precio_usd: parseFloat($('eCatPrec').value) || p.precioUSD,
+          descontar_stock: true
+        });
+        renderEditItems();
+      };
+
+      $('eAddManBtn').onclick = () => {
+        const nom = $('eManNom').value.trim();
+        const pr = parseFloat($('eManPre').value);
+        if (!nom || !(pr > 0)) return;
+        editItems.push({ id: '', nombre: nom, talla: $('eManTal').value.trim(), cantidad: 1, precio_usd: pr, descontar_stock: false });
+        $('eManNom').value = '';
+        $('eManTal').value = '';
+        $('eManPre').value = '';
+        renderEditItems();
+      };
+
+      filterEditCat();
+      renderEditItems();
+    }
+
+    $('mSave').onclick = async () => {
+      $('mErr').classList.add('hidden');
+      const cli = $('eCli').value.trim();
+      if (cli.length < 2) {
+        $('mErr').textContent = 'Ingresa el nombre del cliente (mínimo 2 caracteres).';
+        $('mErr').classList.remove('hidden');
+        return;
+      }
+
+      const payload = {
+        action: 'edit_order',
+        codigo_pedido: order.codigo,
+        cliente: cli,
+        telefono: $('eTel').value.trim(),
+        agencia_envio: $('eAg').value,
+        direccion: $('eDir').value.trim() || 'Retiro en Tienda',
+        fecha_limite: $('eLim').value,
+        nota: $('eNota').value.trim()
+      };
+      if (isAdmin && $('eVend')) {
+        payload.vendedor = $('eVend').value.trim();
+      }
+      if (canEditItems && $('eModItems')?.checked) {
+        if (!editItems.length) {
+          $('mErr').textContent = 'Debes dejar al menos 1 producto en la venta.';
+          $('mErr').classList.remove('hidden');
+          return;
+        }
+        payload.replace_items = true;
+        payload.items = editItems;
+        payload.descuento_usd = parseFloat($('eDesc').value) || 0;
+        payload.envio_usd = parseFloat($('eEnvio').value) || 0;
+      }
+
+      const btn = $('mSave');
+      btn.disabled = true;
+      btn.textContent = 'Guardando...';
+      const res = await apiStaff('POST', payload);
+      btn.disabled = false;
+      btn.textContent = 'Guardar Cambios';
+      if (!res.ok) {
+        $('mErr').textContent = res.message || 'No se pudo editar la venta.';
+        $('mErr').classList.remove('hidden');
+        return;
+      }
+      closeModal();
+      showToast(res.message || 'Venta actualizada.');
+      syncPanel({ skipCatalog: !payload.replace_items });
+    };
+  }
+
   // ---- GESTIÓN DE EQUIPO (ADMIN ONLY) ----
 
   async function loadStaffUsers() {
@@ -864,12 +1362,20 @@
   });
 
   $('btnLogout').onclick = async () => {
+    clearPosDraft(true);
+    STATE.draftRestoredUser = null;
     await apiStaff('POST', { action: 'logout' });
     STATE.user = null;
     $('appView').classList.add('hidden');
     $('loginView').classList.remove('hidden');
     showToast('Sesión cerrada.');
   };
+
+  $('btnClearDraft')?.addEventListener('click', () => {
+    if (STATE.cart.length > 0 && !confirm('¿Limpiar el borrador actual de Nueva Venta?')) return;
+    clearPosDraft(true);
+    showToast('Borrador limpiado.');
+  });
 
   $('btnRefresh').onclick = () => {
     syncPanel();
@@ -912,10 +1418,10 @@
 
   $('posSearchProd').oninput = filterCatalogOptions;
   $('posSelProd').onchange = onSelectPosProduct;
-  $('posDesc').oninput = recalcPos;
-  $('posEnvio').oninput = recalcPos;
-  $('posModoPago').onchange = recalcPos;
-  $('posAbonoUsd').oninput = recalcPos;
+  $('posDesc').oninput = () => { recalcPos(); savePosDraft(); };
+  $('posEnvio').oninput = () => { recalcPos(); savePosDraft(); };
+  $('posModoPago').onchange = () => { recalcPos(); savePosDraft(); };
+  $('posAbonoUsd').oninput = () => { recalcPos(); savePosDraft(); };
   const syncPosBs = () => {
     const bs = parseFloat($('posBs').value) || 0;
     const t = parseFloat($('posTasa').value) || 0;
@@ -923,9 +1429,17 @@
       $('posAbonoUsd').value = (bs / t).toFixed(2);
       recalcPos();
     }
+    savePosDraft();
   };
   $('posBs').oninput = syncPosBs;
   $('posTasa').oninput = syncPosBs;
+
+  ['posCliente', 'posTel', 'posAgencia', 'posDir', 'posVend', 'posMetodo', 'posFechaLim', 'posRef', 'posNota'].forEach((id) => {
+    const el = $(id);
+    if (!el) return;
+    el.addEventListener('input', savePosDraft);
+    el.addEventListener('change', savePosDraft);
+  });
 
   $('btnAddCatItem').onclick = () => {
     const p = STATE.filteredCatalog[parseInt($('posSelProd').value, 10)];
@@ -974,6 +1488,7 @@
 
     if (act === 'abono') return openAbonoModal(order);
     if (act === 'add-items') return openAddItemsModal(order);
+    if (act === 'edit') return openEditOrderModal(order);
     if (act === 'status') return openStatusModal(order);
 
     if (act === 'gen-pdf') {

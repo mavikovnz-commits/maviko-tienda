@@ -2921,3 +2921,174 @@ test('PDF WhatsApp v2.4.2: genera PDF descargable (base64) desde apartado $0 con
   const wireRes = JSON.parse(runtime.sandbox.doPost({ postData: { contents: JSON.stringify(envUndef) } }).getContent());
   assert.equal(wireRes.status, 'success', 'Un payload con claves undefined debe conservar firma válida tras JSON.stringify');
 });
+
+test('Edición de ventas v2.5: RBAC VENDEDOR vs ADMIN, reemplazo atómico de tallas con rollback, protección de abonos y notas en Col V', async () => {
+  const { runtime, handlers } = buildTestSuite();
+  const ventasSheet = runtime.sheets.get('Registro_Ventas');
+  ventasSheet._rows[0][16] = 'comision_usd';
+
+  // Crear ADMIN y VENDEDOR
+  runtime.sandbox.handleAdminStaffManage({
+    operacion: 'upsert',
+    username: 'genesis',
+    nombre: 'Genesis',
+    vendedor_id: 'ADMIN_GENESIS',
+    role: 'ADMIN',
+    password: 'ClaveEdit2026!',
+    operador: 'SHEETS_ADMIN'
+  });
+  runtime.sandbox.handleAdminStaffManage({
+    operacion: 'upsert',
+    username: 'maria',
+    nombre: 'Maria',
+    vendedor_id: 'VEND_MARIA',
+    role: 'VENDEDOR',
+    password: 'ClaveMaria2026!',
+    operador: 'SHEETS_ADMIN'
+  });
+
+  const loginAs = async (username, password, ip) => {
+    const r = createMockRes();
+    await handlers.staff(createMockReq({ method: 'POST', ip, body: { action: 'login', username, password } }), r);
+    assert.equal(r.statusCode, 200);
+    return r.headers['set-cookie'].split(';')[0];
+  };
+
+  const adminCookie = await loginAs('genesis', 'ClaveEdit2026!', '198.51.100.91');
+  const sellerCookie = await loginAs('maria', 'ClaveMaria2026!', '198.51.100.92');
+
+  // Crear venta directa con talla 40 (stock inicial: 40:2, 41:0) y abono inicial de $30 sobre $90
+  const rCreate = createMockRes();
+  await handlers.staff(
+    createMockReq({
+      method: 'POST',
+      ip: '198.51.100.91',
+      headers: { cookie: adminCookie },
+      body: {
+        action: 'create_direct_sale',
+        cliente: 'Cliente Original',
+        telefono: '0414-1112233',
+        abono_inicial_usd: 30,
+        items: [{ id: 'NK-AF1-01', talla: '40', cantidad: 1, precio_usd: 90, descontar_stock: true }]
+      }
+    }),
+    rCreate
+  );
+  assert.equal(rCreate.statusCode, 200);
+  const code = rCreate.json().data.codigo_pedido;
+  assert.equal(runtime.sheets.get('Catalogo_Web')._rows[1][5], '40:1, 41:0');
+
+  // 1. VENDEDOR puede editar cliente/dirección/nota (y Col Q sigue limpia), pero NO vendedor ni productos
+  const rSellOk = createMockRes();
+  await handlers.staff(
+    createMockReq({
+      method: 'POST',
+      ip: '198.51.100.92',
+      headers: { cookie: sellerCookie },
+      body: {
+        action: 'edit_order',
+        codigo_pedido: code,
+        cliente: 'Cliente Corregido',
+        direccion: 'Chacao, Caracas',
+        nota: 'Entregar el viernes'
+      }
+    }),
+    rSellOk
+  );
+  assert.equal(rSellOk.statusCode, 200);
+  assert.equal(rSellOk.json().data.cliente, 'Cliente Corregido');
+
+  const rSellBlocked = createMockRes();
+  await handlers.staff(
+    createMockReq({
+      method: 'POST',
+      ip: '198.51.100.92',
+      headers: { cookie: sellerCookie },
+      body: {
+        action: 'edit_order',
+        codigo_pedido: code,
+        replace_items: true,
+        items: [{ id: 'NK-AF1-01', talla: '40', cantidad: 1, precio_usd: 90, descontar_stock: true }]
+      }
+    }),
+    rSellBlocked
+  );
+  assert.equal(rSellBlocked.statusCode, 403, 'VENDEDOR no puede modificar productos ni montos');
+
+  // 2. ADMIN NO puede bajar el total por debajo de lo ya abonado ($30)
+  const rBelowPaid = createMockRes();
+  await handlers.staff(
+    createMockReq({
+      method: 'POST',
+      ip: '198.51.100.91',
+      headers: { cookie: adminCookie },
+      body: {
+        action: 'edit_order',
+        codigo_pedido: code,
+        replace_items: true,
+        items: [{ id: '', nombre: 'Ajuste barato', talla: '', cantidad: 1, precio_usd: 20, descontar_stock: false }]
+      }
+    }),
+    rBelowPaid
+  );
+  assert.equal(rBelowPaid.statusCode, 400);
+  assert.equal(runtime.sheets.get('Catalogo_Web')._rows[1][5], '40:1, 41:0', 'Error de validación no altera stock');
+
+  // 3. Rollback atómico: si ADMIN intenta cambiar a talla sin stock (41), devuelve 400 y conserva reserva previa en 40
+  const rNoStock = createMockRes();
+  await handlers.staff(
+    createMockReq({
+      method: 'POST',
+      ip: '198.51.100.91',
+      headers: { cookie: adminCookie },
+      body: {
+        action: 'edit_order',
+        codigo_pedido: code,
+        replace_items: true,
+        items: [{ id: 'NK-AF1-01', talla: '41', cantidad: 1, precio_usd: 90, descontar_stock: true }]
+      }
+    }),
+    rNoStock
+  );
+  assert.equal(rNoStock.statusCode, 400);
+  assert.equal(runtime.sheets.get('Catalogo_Web')._rows[1][5], '40:1, 41:0', 'Rollback debe restaurar reserva previa de talla 40');
+
+  // 4. ADMIN cambia de NK-AF1-01 (talla 40) -> LAST-UNIT-01 (Única, $60) con descuento $10 -> libera NK-AF1-01 (40:2), reserva LAST-UNIT-01 (0) y recalcula total ($50) y saldo ($20)
+  const rSwap = createMockRes();
+  await handlers.staff(
+    createMockReq({
+      method: 'POST',
+      ip: '198.51.100.91',
+      headers: { cookie: adminCookie },
+      body: {
+        action: 'edit_order',
+        codigo_pedido: code,
+        vendedor: 'VEND_MARIA',
+        replace_items: true,
+        descuento_usd: 10,
+        items: [{ id: 'LAST-UNIT-01', talla: 'Única', cantidad: 1, precio_usd: 60, descontar_stock: true }]
+      }
+    }),
+    rSwap
+  );
+  assert.equal(rSwap.statusCode, 200);
+  assert.equal(rSwap.json().data.totalUSD, 50);
+  assert.equal(rSwap.json().data.saldoPendienteUSD, 20);
+  assert.equal(rSwap.json().data.vendedor, 'VEND_MARIA');
+  assert.equal(runtime.sheets.get('Catalogo_Web')._rows[1][5], '40:2, 41:0', 'Debe devolver stock de NK-AF1-01 talla 40');
+  assert.equal(runtime.sheets.get('Catalogo_Web')._rows[3][5], 'Única:0', 'Debe descontar stock de LAST-UNIT-01');
+
+  // 5. GET /api/staff incluye `nota` y `reservedItems` actualizados para el modal Editar
+  const rList = createMockRes();
+  await handlers.staff(
+    createMockReq({ method: 'GET', url: '/api/staff?filter=open&catalog=0', ip: '198.51.100.91', headers: { cookie: adminCookie } }),
+    rList
+  );
+  assert.equal(rList.statusCode, 200);
+  const listed = rList.json().data.orders.find((o) => o.codigo === code);
+  assert.ok(listed);
+  assert.equal(listed.nota, 'Entregar el viernes');
+  assert.equal(ventasSheet._rows[1][16], '', 'Col Q (comision_usd) jamás debe recibir texto de nota al editar');
+  assert.equal(listed.reservedItems.length, 1);
+  assert.equal(listed.reservedItems[0].id, 'LAST-UNIT-01');
+});
