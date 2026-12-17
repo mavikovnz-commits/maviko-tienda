@@ -3091,4 +3091,46 @@ test('Edición de ventas v2.5: RBAC VENDEDOR vs ADMIN, reemplazo atómico de tal
   assert.equal(ventasSheet._rows[1][16], '', 'Col Q (comision_usd) jamás debe recibir texto de nota al editar');
   assert.equal(listed.reservedItems.length, 1);
   assert.equal(listed.reservedItems[0].id, 'LAST-UNIT-01');
+
+  // 6. Compatibilidad estado heredado "Pago confirmado / En preparación": aparece pagado (saldo 0) y permite pasar a Entregado sin error de matriz
+  ventasSheet._rows[1][12] = 'Pago confirmado / En preparación';
+  const rListLegacy = createMockRes();
+  await handlers.staff(
+    createMockReq({ method: 'GET', url: '/api/staff?filter=all&catalog=0', ip: '198.51.100.91', headers: { cookie: adminCookie } }),
+    rListLegacy
+  );
+  const legacyOrder = rListLegacy.json().data.orders.find((o) => o.codigo === code);
+  assert.equal(legacyOrder.esCerrado, true, 'Estado heredado Pago confirmado / En preparación debe figurar pagado');
+  assert.equal(legacyOrder.saldoPendienteUSD, 0);
+
+  const rEntregado = createMockRes();
+  await handlers.staff(
+    createMockReq({
+      method: 'POST',
+      ip: '198.51.100.91',
+      headers: { cookie: adminCookie },
+      body: { action: 'update_status', codigo_pedido: code, estado: 'Entregado' }
+    }),
+    rEntregado
+  );
+  assert.equal(rEntregado.statusCode, 200);
+
+  // 7. El PDF refleja Subtotal Productos ($60.00) y Descuento aplicado (-$10.00) antes del Total Compra ($50.00)
+  const rPdfDesc = createMockRes();
+  await handlers.staff(
+    createMockReq({
+      method: 'POST',
+      ip: '198.51.100.91',
+      headers: { cookie: adminCookie },
+      body: { action: 'generate_receipt', codigo_pedido: code, include_base64: true }
+    }),
+    rPdfDesc
+  );
+  assert.equal(rPdfDesc.statusCode, 200);
+  const pdfDecoded = Buffer.from(rPdfDesc.json().data.pdfBase64, 'base64').toString('utf8');
+  assert.match(pdfDecoded, /Subtotal Productos:/);
+  assert.match(pdfDecoded, /\$60\.00 USD/);
+  assert.match(pdfDecoded, /Descuento aplicado:/);
+  assert.match(pdfDecoded, /-\$10\.00 USD/);
+  assert.match(pdfDecoded, /\$50\.00 USD/);
 });

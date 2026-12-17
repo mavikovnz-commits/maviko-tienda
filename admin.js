@@ -611,7 +611,7 @@
   // ---- LISTADO DE VENTAS Y ABONOS ----
 
   function statusBadgeClass(estado) {
-    if (['Pago confirmado', 'En preparación', 'Enviado', 'Entregado'].includes(estado)) return 'badge-ok';
+    if (['Pago confirmado', 'En preparación', 'Enviado', 'Entregado'].includes(estado) || String(estado || '').startsWith('Pago confirmado')) return 'badge-ok';
     if (['Cancelado', 'Reembolsado'].includes(estado)) return 'badge-err';
     return 'badge-accent';
   }

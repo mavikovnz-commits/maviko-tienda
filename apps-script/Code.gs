@@ -102,8 +102,9 @@ var ALLOWED_STATE_TRANSITIONS = {
   'Pago reportado': ['Pago en revisión', 'Pago parcial', 'Pago confirmado', 'Cancelado'],
   'Pago en revisión': ['Pago parcial', 'Pago confirmado', 'Cancelado'],
   'Pago parcial': ['Pago parcial', 'Pago confirmado', 'Cancelado', 'Reembolsado'],
-  'Pago confirmado': ['En preparación', 'Enviado', 'Cancelado', 'Reembolsado'],
-  'En preparación': ['Enviado', 'Cancelado', 'Reembolsado'],
+  'Pago confirmado': ['En preparación', 'Enviado', 'Entregado', 'Cancelado', 'Reembolsado'],
+  'Pago confirmado / En preparación': ['Pago confirmado', 'En preparación', 'Enviado', 'Entregado', 'Cancelado', 'Reembolsado'],
+  'En preparación': ['Enviado', 'Entregado', 'Cancelado', 'Reembolsado'],
   'Enviado': ['Entregado', 'Reembolsado'],
   'Entregado': ['Reembolsado'],
   'Cancelado': [],
@@ -2172,7 +2173,8 @@ function collectEncargosForPhone(ss, telNorm, targetArray, abonosMap) {
       estado === 'Pago confirmado' ||
       estado === 'En preparación' ||
       estado === 'Enviado' ||
-      estado === 'Entregado';
+      estado === 'Entregado' ||
+      estado.indexOf('Pago confirmado') === 0;
 
     var item = {
       tipo: 'Encargo',
@@ -3509,9 +3511,16 @@ function buildReceiptHtml(data) {
       : 'Nota de Apartado · Presupuesto Oficial';
   var items = parseProductosForReceipt(data.productos);
   var itemRowsHtml = '';
+  var subtotalItemsUSD = 0;
+  var allItemsPriced = items.length > 0;
   if (items.length > 0) {
     for (var i = 0; i < items.length; i++) {
       var it = items[i];
+      if (it.subtotalUSD !== null && isFinite(it.subtotalUSD)) {
+        subtotalItemsUSD = roundMoney2(subtotalItemsUSD + it.subtotalUSD);
+      } else {
+        allItemsPriced = false;
+      }
       itemRowsHtml +=
         '<tr>' +
         '<td style="padding:9px 10px;border-bottom:1px solid #EDE8E1;text-align:center;font-weight:600">' +
@@ -3534,6 +3543,34 @@ function buildReceiptHtml(data) {
       escapeHtmlReceipt(data.productos || 'Compra MAVIKO') +
       '</td></tr>';
   }
+
+  // Calcular desglose de Subtotal, Descuento y Envío para mostrarlo claramente en el PDF
+  var totalCompraNum = roundMoney2(Number(data.totalUSD || 0));
+  var descuentoPdfUSD = 0;
+  var envioPdfUSD = 0;
+  var notaStr = String(data.nota || '');
+  var mDescNota = notaStr.match(/Desc:\s*-\$?([0-9]+(?:\.[0-9]+)?)/i);
+  var mEnvNota = notaStr.match(/Env[ií]o:\s*\+?\$?([0-9]+(?:\.[0-9]+)?)/i);
+  if (allItemsPriced && subtotalItemsUSD > 0) {
+    var dNota = mDescNota ? roundMoney2(parseFloat(mDescNota[1]) || 0) : 0;
+    var eNota = mEnvNota ? roundMoney2(parseFloat(mEnvNota[1]) || 0) : 0;
+    if ((dNota > 0 || eNota > 0) && Math.abs(roundMoney2(subtotalItemsUSD - dNota + eNota) - totalCompraNum) <= 0.02) {
+      descuentoPdfUSD = dNota;
+      envioPdfUSD = eNota;
+    } else {
+      var diffTotal = roundMoney2(subtotalItemsUSD - totalCompraNum);
+      if (diffTotal > 0.009) {
+        descuentoPdfUSD = diffTotal;
+      } else if (diffTotal < -0.009) {
+        envioPdfUSD = Math.abs(diffTotal);
+      }
+    }
+  } else if (mDescNota) {
+    descuentoPdfUSD = roundMoney2(parseFloat(mDescNota[1]) || 0);
+    if (mEnvNota) envioPdfUSD = roundMoney2(parseFloat(mEnvNota[1]) || 0);
+    subtotalItemsUSD = roundMoney2(totalCompraNum + descuentoPdfUSD - envioPdfUSD);
+  }
+  var showBreakdown = descuentoPdfUSD > 0.009 || envioPdfUSD > 0.009;
 
   var abonos = Array.isArray(data.historial) ? data.historial : [];
   var pagosRowsHtml = '';
@@ -3644,8 +3681,23 @@ function buildReceiptHtml(data) {
         '</tbody></table>'
       : '',
     '    <table class="totals">',
-    '      <tr><td style="color:#6B665E">Total Compra:</td><td style="text-align:right;font-weight:600">$' +
-      Number(data.totalUSD || 0).toFixed(2) +
+    showBreakdown
+      ? '      <tr><td style="color:#6B665E">Subtotal Productos:</td><td style="text-align:right;font-weight:600">$' +
+        subtotalItemsUSD.toFixed(2) +
+        ' USD</td></tr>'
+      : '',
+    descuentoPdfUSD > 0.009
+      ? '      <tr><td style="color:#B8532A">Descuento aplicado:</td><td style="text-align:right;font-weight:600;color:#B8532A">-$' +
+        descuentoPdfUSD.toFixed(2) +
+        ' USD</td></tr>'
+      : '',
+    envioPdfUSD > 0.009
+      ? '      <tr><td style="color:#6B665E">Envío / Delivery:</td><td style="text-align:right;font-weight:600">+$' +
+        envioPdfUSD.toFixed(2) +
+        ' USD</td></tr>'
+      : '',
+    '      <tr><td style="color:#141413;font-weight:600">Total Compra:</td><td style="text-align:right;font-weight:700">$' +
+      totalCompraNum.toFixed(2) +
       ' USD</td></tr>',
     '      <tr><td style="color:#166534">Total Abonado:</td><td style="text-align:right;font-weight:600;color:#166534">$' +
       Number(data.abonadoUSD || 0).toFixed(2) +
@@ -3697,7 +3749,8 @@ function _buildReceiptDataForOrder(ss, codigoPedido, opts) {
     primary.estado === 'Pago confirmado' ||
     primary.estado === 'En preparación' ||
     primary.estado === 'Enviado' ||
-    primary.estado === 'Entregado';
+    primary.estado === 'Entregado' ||
+    primary.estado.indexOf('Pago confirmado') === 0;
 
   var abonadoFinal = esConfirmado ? bal.totalUSD : bal.abonadoUSD;
   var saldoFinal = esConfirmado ? 0 : bal.saldoPendienteUSD;
@@ -3717,6 +3770,7 @@ function _buildReceiptDataForOrder(ss, codigoPedido, opts) {
     agencia: primary.agencia || 'Retiro en Tienda',
     direccion: primary.direccion || 'Retiro en Tienda',
     vendedor: primary.vendedor || '',
+    nota: primary.nota || '',
     productos: primary.productos || '',
     estado: primary.estado,
     fechaLimite: primary.fechaLimite || '',
@@ -4129,7 +4183,8 @@ function handleAdminListOrders(p) {
         estado === 'Pago confirmado' ||
         estado === 'En preparación' ||
         estado === 'Enviado' ||
-        estado === 'Entregado';
+        estado === 'Entregado' ||
+        estado.indexOf('Pago confirmado') === 0;
       var esCerrado = esConfirmado || estado === 'Cancelado' || estado === 'Reembolsado';
 
       var abInfo = abonosMap[codUp] || { totalAbonadoUSD: 0, count: 0, historial: [] };
