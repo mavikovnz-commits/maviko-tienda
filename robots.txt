@@ -7,4 +7,4 @@ Disallow: /apps-script/
 Disallow: /lib/
 Disallow: /tests/
 
-Sitemap: https://maviko-tienda.vercel.app/sitemap.xml
+Sitemap: https://somosmaviko.com/sitemap.xml

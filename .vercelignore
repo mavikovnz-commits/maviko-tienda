@@ -5,6 +5,7 @@ kit-redes/
 kit-empaques/
 kit-vestuario/
 kit-lujo-vip/
+capacitacion-maviko/
 tailwind.config.js
 tailwind.input.css
 .env.example

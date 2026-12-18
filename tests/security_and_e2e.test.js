@@ -50,7 +50,7 @@ const TEST_ENV = {
   PAGO_MOVIL_TELEFONO: '0412-0000000',
   ZELLE_EMAIL: 'prueba@ejemplo.com',
   ZELLE_TITULAR: 'Maviko Test',
-  ALLOWED_ORIGINS: 'https://maviko-tienda.vercel.app'
+  ALLOWED_ORIGINS: 'https://somosmaviko.com,https://www.somosmaviko.com'
 };
 
 const FICTITIOUS_CATALOG = [
@@ -110,7 +110,7 @@ function createMockReq({ method = 'GET', url = '/', headers = {}, body = undefin
     lowerHeaders[k.toLowerCase()] = v;
   }
   if (!lowerHeaders['x-forwarded-for']) lowerHeaders['x-forwarded-for'] = ip;
-  if (!lowerHeaders.host) lowerHeaders.host = 'maviko-tienda.vercel.app';
+  if (!lowerHeaders.host) lowerHeaders.host = 'somosmaviko.com';
   return {
     method,
     url,

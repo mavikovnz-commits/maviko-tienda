@@ -331,7 +331,7 @@ function checkAllowedOrigin(req) {
     return false;
   }
 
-  const configured = (process.env.ALLOWED_ORIGINS || 'https://maviko-tienda.vercel.app')
+  const configured = (process.env.ALLOWED_ORIGINS || 'https://somosmaviko.com,https://www.somosmaviko.com,https://maviko-tienda.vercel.app')
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);

@@ -6184,7 +6184,7 @@ function mavikoAbrirModalStaffUsers() {
     '.msg{padding:8px 10px;border-radius:10px;font-size:12px;margin-bottom:10px;display:none}',
     '</style></head><body>',
     '<h2>Equipo y Vendedores · Panel /admin</h2>',
-    '<p class="sub">Crea usuarios para entrar en <strong>maviko-tienda.vercel.app/admin</strong> desde el celular. Las contraseñas se guardan cifradas (hash SHA-256 con salt).</p>',
+    '<p class="sub">Crea usuarios para entrar en <strong>somosmaviko.com/admin</strong> desde el celular. Las contraseñas se guardan cifradas (hash SHA-256 con salt).</p>',
     '<div id="msgBox" class="msg"></div>',
     '<div class="card">',
     '  <div class="grid">',
