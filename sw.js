@@ -1,4 +1,4 @@
-const CACHE_NAME = 'maviko-cache-v36';
+const CACHE_NAME = 'maviko-cache-v37';
 const ASSETS_TO_CACHE = [
   '/',
   '/tailwind.min.css',
