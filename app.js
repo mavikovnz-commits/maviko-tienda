@@ -1823,7 +1823,8 @@ function abrirDetalleProducto(id, pushHist = true) {
   if (footerBS) footerBS.innerText = formatearBs(prod.precioUSD);
   document.getElementById('descModalText').innerText = prod.descripcion || 'Producto 100% original disponible en Maviko.';
 
-  const msgConsulta = `¡Hola Maviko! Me interesa el producto *${prod.nombre}* (Ref: ${prod.id}) de $${prod.precioUSD.toFixed(2)}. ¿Tienen disponibilidad?`;
+  const linkProducto = `${window.location.origin}/p/${encodeURIComponent(prod.id)}`;
+  const msgConsulta = `¡Hola Maviko! Me interesa el producto *${prod.nombre}* (Ref: ${prod.id}) de $${prod.precioUSD.toFixed(2)}. ¿Tienen disponibilidad?\n${linkProducto}`;
   document.getElementById('btnConsultaDirectaModal').href = `https://wa.me/${NUMERO_WHATSAPP}?text=${encodeURIComponent(msgConsulta)}`;
 
   const boxTallas = document.getElementById('boxTallasModal');
@@ -2069,7 +2070,7 @@ function cambiarTabGuiaTallas(genero) {
 async function compartirProductoActual() {
   if (!productoModalActual) return;
   vibrar();
-  const url = `${window.location.origin}${window.location.pathname}?id=${encodeURIComponent(productoModalActual.id)}`;
+  const url = `${window.location.origin}/p/${encodeURIComponent(productoModalActual.id)}`;
   const texto = `Mira *${productoModalActual.nombre}* en Maviko por $${productoModalActual.precioUSD.toFixed(2)} USD (${formatearBs(productoModalActual.precioUSD)})`;
 
   if (navigator.share) {

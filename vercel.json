@@ -1,10 +1,17 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "cleanUrls": true,
+  "rewrites": [
+    {
+      "source": "/p/:id",
+      "destination": "/api/product-share?id=:id"
+    }
+  ],
   "functions": {
     "api/staff.js": { "maxDuration": 30 },
     "api/orders.js": { "maxDuration": 30 },
-    "api/admin.js": { "maxDuration": 30 }
+    "api/admin.js": { "maxDuration": 30 },
+    "api/product-share.js": { "maxDuration": 15 }
   },
   "headers": [
     {

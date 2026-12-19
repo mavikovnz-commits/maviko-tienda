@@ -35,6 +35,7 @@ const vipApi = require('../api/vip');
 const abandonedCartApi = require('../api/abandoned-cart');
 const accountApi = require('../api/account');
 const adminApi = require('../api/admin');
+const productShareApi = require('../api/product-share');
 
 const { createMockAppsScriptRuntime } = require('./mockAppsScriptEnv');
 
@@ -3133,4 +3134,96 @@ test('Edición de ventas v2.5: RBAC VENDEDOR vs ADMIN, reemplazo atómico de tal
   assert.match(pdfDecoded, /Descuento aplicado:/);
   assert.match(pdfDecoded, /-\$10\.00 USD/);
   assert.match(pdfDecoded, /\$50\.00 USD/);
+});
+
+test('Vista previa dinámica /p/:id (v2.6): genera Open Graph con foto, precio USD/Bs, JSON-LD, protección XSS y fallback 404', async () => {
+  resetRateLimitsForTests();
+  const extraProducts = [
+    ...FICTITIOUS_CATALOG,
+    {
+      id: 'XSS-SVG-01',
+      nombre: 'Bolso <script>alert(1)</script> & "Edición"',
+      categoria: 'bolsos',
+      marca: 'Maviko',
+      precioUSD: 45,
+      precioAnteriorUSD: 0,
+      mapaTallas: {},
+      tieneTallas: false,
+      stockTotal: 0,
+      imagen: 'https://cdn.example.com/vector.svg',
+      galeriaFotos: ['https://cdn.example.com/vector.svg'],
+      videoURL: null,
+      descripcion: 'Descripción con </script><img src=x onerror=alert(1)>',
+      fichaTecnica: []
+    }
+  ];
+
+  const shareHandler = productShareApi.createHandler({
+    fetchCatalog: async () => ({
+      products: extraProducts,
+      syncedAt: '2026-12-19T12:00:00Z',
+      fromCache: true,
+      stale: false
+    }),
+    fetchAuthoritativeBCVRate: async () => ({
+      rate: 950,
+      source: 'test_bcv'
+    })
+  });
+
+  // 1. Producto válido con oferta y foto real -> 200 HTML con OG, Twitter, Product JSON-LD y redirección a /?id=
+  const rOk = createMockRes();
+  await shareHandler(
+    createMockReq({ method: 'GET', url: '/api/product-share?id=nk-af1-01', ip: '198.51.100.99' }),
+    rOk
+  );
+  assert.equal(rOk.statusCode, 200);
+  assert.match(rOk.headers['content-type'], /text\/html/i);
+  assert.match(rOk.rawBody, /property="og:type" content="product"/);
+  assert.match(rOk.rawBody, /property="og:url" content="https:\/\/somosmaviko\.com\/p\/NK-AF1-01"/);
+  assert.match(rOk.rawBody, /property="og:title" content="Nike Air Force 1 Test — \$85\.00 USD \(Antes \$95\.00\) \| MAVIKO"/);
+  assert.match(rOk.rawBody, /property="og:image" content="https:\/\/cdn\.example\.com\/af1\.jpg"/);
+  assert.match(rOk.rawBody, /property="product:price:amount" content="85\.00"/);
+  assert.match(rOk.rawBody, /Entrega Inmediata/);
+  assert.match(rOk.rawBody, /Bs\./);
+  assert.match(rOk.rawBody, /"@type":"Product"/);
+  assert.match(rOk.rawBody, /window\.location\.replace\("\/\?id=NK-AF1-01"\)/);
+
+  // 2. Producto con SVG + intento de XSS -> fallback og-maviko.jpg, Por Encargo 50/50 y escape estricto sin <script> crudo
+  const rXss = createMockRes();
+  await shareHandler(
+    createMockReq({ method: 'GET', url: '/p/XSS-SVG-01', ip: '198.51.100.99' }),
+    rXss
+  );
+  assert.equal(rXss.statusCode, 200);
+  assert.match(rXss.rawBody, /property="og:image" content="https:\/\/somosmaviko\.com\/og-maviko\.jpg"/);
+  assert.match(rXss.rawBody, /Por Encargo · Plan 50\/50/);
+  assert.ok(!rXss.rawBody.includes('<script>alert(1)</script>'), 'Nunca debe inyectar HTML crudo');
+  assert.ok(!rXss.rawBody.includes('<img src=x onerror=alert(1)>'), 'Nunca debe inyectar atributos XSS crudos');
+
+  // 3. Producto inexistente -> 404 con fallback de tienda y no-store
+  const r404 = createMockRes();
+  await shareHandler(
+    createMockReq({ method: 'GET', url: '/api/product-share?id=NO-EXISTE-999', ip: '198.51.100.99' }),
+    r404
+  );
+  assert.equal(r404.statusCode, 404);
+  assert.equal(r404.headers['cache-control'], 'no-store');
+  assert.match(r404.rawBody, /property="og:image" content="https:\/\/somosmaviko\.com\/og-maviko\.jpg"/);
+
+  // 4. HEAD devuelve 200 sin cuerpo y POST devuelve 405
+  const rHead = createMockRes();
+  await shareHandler(
+    createMockReq({ method: 'HEAD', url: '/api/product-share?id=CV-LOT-02', ip: '198.51.100.99' }),
+    rHead
+  );
+  assert.equal(rHead.statusCode, 200);
+  assert.equal(rHead.rawBody, '');
+
+  const rPost = createMockRes();
+  await shareHandler(
+    createMockReq({ method: 'POST', url: '/api/product-share?id=CV-LOT-02', ip: '198.51.100.99' }),
+    rPost
+  );
+  assert.equal(rPost.statusCode, 405);
 });
