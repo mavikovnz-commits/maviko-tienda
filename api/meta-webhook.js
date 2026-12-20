@@ -102,7 +102,14 @@ async function sendInstagramReply({ recipient, text, env, fetchImpl }) {
   const token = String(env.META_INSTAGRAM_ACCESS_TOKEN || '').trim();
   if (!token) return { sent: false, reason: 'missing_token' };
 
-  const igEndpoint = `https://graph.facebook.com/${GRAPH_API_VERSION}/me/messages`;
+  // Tokens IG* usan graph.instagram.com/me/messages; tokens System User (EAA*) usan graph.facebook.com/<IG_ACCOUNT_ID>/messages
+  const isIgLoginToken = token.startsWith('IG');
+  const apiHost =
+    String(env.META_INSTAGRAM_API_HOST || '').trim() ||
+    (isIgLoginToken ? 'https://graph.instagram.com' : 'https://graph.facebook.com');
+  const igAccountId = String(env.META_INSTAGRAM_ACCOUNT_ID || '').trim();
+  const targetNode = isIgLoginToken ? 'me' : (igAccountId || 'me');
+  const igEndpoint = `${apiHost.replace(/\/+$/, '')}/${GRAPH_API_VERSION}/${encodeURIComponent(targetNode)}/messages`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), GRAPH_TIMEOUT_MS);
   try {

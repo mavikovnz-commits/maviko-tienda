@@ -3399,7 +3399,7 @@ test('Webhook Omnicanal Meta /api/meta-webhook (v2.8): GET challenge, HMAC-SHA25
       ok: true,
       status: 200,
       async json() {
-        return String(url).includes('/me/messages')
+        return String(url).includes('/ig_page_maviko_1/messages') || String(url).includes('/me/messages')
           ? { message_id: id }
           : { messages: [{ id }] };
       }
