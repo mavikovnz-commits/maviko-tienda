@@ -14,7 +14,7 @@ const {
 } = require('./_lib/catalog');
 const { cleanText } = require('./_lib/validation');
 
-const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
+const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 const GEMINI_TIMEOUT_MS = 8000;
 const MAX_ASSISTANT_BODY_BYTES = 8 * 1024;
 const WHATSAPP_NUMBER = '584127701750';
