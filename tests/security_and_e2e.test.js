@@ -36,6 +36,7 @@ const abandonedCartApi = require('../api/abandoned-cart');
 const accountApi = require('../api/account');
 const adminApi = require('../api/admin');
 const productShareApi = require('../api/product-share');
+const assistantApi = require('../api/assistant');
 
 const { createMockAppsScriptRuntime } = require('./mockAppsScriptEnv');
 
@@ -3226,4 +3227,156 @@ test('Vista previa dinámica /p/:id (v2.6): genera Open Graph con foto, precio U
     rPost
   );
   assert.equal(rPost.statusCode, 405);
+});
+
+test('Asistente Concierge /api/assistant (v2.7): grounding real en catálogo/tallas/BCV, FAQ controladas, escalamiento humano, Gemini opcional y seguridad', async () => {
+  resetRateLimitsForTests();
+  const baseDeps = {
+    fetchCatalog: async () => ({
+      products: FICTITIOUS_CATALOG,
+      syncedAt: '2026-12-20T14:00:00Z',
+      fromCache: true,
+      stale: false
+    }),
+    fetchAuthoritativeBCVRate: async () => ({ rate: 950, source: 'test_bcv' }),
+    env: { ...TEST_ENV, GEMINI_API_KEY: '' }
+  };
+  const handler = assistantApi.createHandler(baseDeps);
+
+  // 1. Método GET rechazado con 405 y origen malicioso rechazado con 403
+  const rGet = createMockRes();
+  await handler(createMockReq({ method: 'GET', url: '/api/assistant', ip: '198.51.100.77' }), rGet);
+  assert.equal(rGet.statusCode, 405);
+
+  const rBadOrigin = createMockRes();
+  await handler(
+    createMockReq({
+      method: 'POST',
+      url: '/api/assistant',
+      ip: '198.51.100.77',
+      headers: { origin: 'https://atacante.example' },
+      body: { message: 'hola' }
+    }),
+    rBadOrigin
+  );
+  assert.equal(rBadOrigin.statusCode, 403);
+
+  // 2. Búsqueda determinista por marca + talla + entrega inmediata -> devuelve SOLO el producto real con stock en talla 40
+  const rSearch = createMockRes();
+  await handler(
+    createMockReq({
+      method: 'POST',
+      url: '/api/assistant',
+      ip: '198.51.100.77',
+      body: { message: 'Tienen Nike talla 40 entrega inmediata?' }
+    }),
+    rSearch
+  );
+  assert.equal(rSearch.statusCode, 200);
+  const dSearch = rSearch.json().data;
+  assert.equal(dSearch.mode, 'concierge');
+  assert.equal(dSearch.escalateWhatsApp, false);
+  assert.equal(dSearch.products.length, 1);
+  assert.equal(dSearch.products[0].id, 'NK-AF1-01');
+  assert.equal(dSearch.products[0].shareUrl, '/p/NK-AF1-01');
+  assert.match(dSearch.products[0].precioBS, /Bs\./);
+
+  // 3. Filtro de presupuesto ("menos de $30") -> devuelve solo CeraVe ($22.50) y excluye los de $60 y $85
+  const rBudget = createMockRes();
+  await handler(
+    createMockReq({
+      method: 'POST',
+      url: '/api/assistant',
+      ip: '198.51.100.77',
+      body: { message: 'Busco algo de menos de $30' }
+    }),
+    rBudget
+  );
+  assert.equal(rBudget.statusCode, 200);
+  assert.deepEqual(rBudget.json().data.products.map((p) => p.id), ['CV-LOT-02']);
+
+  // 4. Escalamiento controlado (reclamo / descuento extra) -> NO inventa respuestas ni devuelve catálogo, activa botón WhatsApp
+  const rEsc = createMockRes();
+  await handler(
+    createMockReq({
+      method: 'POST',
+      url: '/api/assistant',
+      ip: '198.51.100.77',
+      body: { message: 'Quiero un descuento adicional al mayor y hablar con un asesor' }
+    }),
+    rEsc
+  );
+  assert.equal(rEsc.statusCode, 200);
+  assert.equal(rEsc.json().data.escalateWhatsApp, true);
+  assert.equal(rEsc.json().data.products.length, 0);
+  assert.match(rEsc.json().data.whatsappUrl, /^https:\/\/wa\.me\/584127701750\?text=/);
+
+  // 5. FAQ controlada (Plan 50/50 + envíos)
+  const rFaq = createMockRes();
+  await handler(
+    createMockReq({
+      method: 'POST',
+      url: '/api/assistant',
+      ip: '198.51.100.77',
+      body: { message: '¿Cómo funciona el Plan 50/50 y los envíos por MRW?' }
+    }),
+    rFaq
+  );
+  assert.equal(rFaq.statusCode, 200);
+  assert.match(rFaq.json().data.reply, /50%/);
+  assert.match(rFaq.json().data.reply, /MRW/);
+
+  // 6. Integración Gemini Flash con grounding real y fallback automático ante error
+  let geminiPayloadSeen = null;
+  const aiHandler = assistantApi.createHandler({
+    ...baseDeps,
+    env: { ...TEST_ENV, GEMINI_API_KEY: 'test-gemini-key-1234567890' },
+    fetchImpl: async (_url, init) => {
+      geminiPayloadSeen = JSON.parse(init.body);
+      return {
+        ok: true,
+        async json() {
+          return {
+            candidates: [
+              { content: { parts: [{ text: 'Tenemos el Nike Air Force 1 Test en talla 40 listo para entrega inmediata por $85.00 USD.' }] } }
+            ]
+          };
+        }
+      };
+    }
+  });
+  const rAi = createMockRes();
+  await aiHandler(
+    createMockReq({
+      method: 'POST',
+      url: '/api/assistant',
+      ip: '198.51.100.78',
+      body: { message: 'Busco Nike talla 40' }
+    }),
+    rAi
+  );
+  assert.equal(rAi.statusCode, 200);
+  assert.equal(rAi.json().data.mode, 'ai');
+  assert.match(rAi.json().data.reply, /Nike Air Force 1 Test/);
+  assert.ok(JSON.stringify(geminiPayloadSeen).includes('NK-AF1-01'), 'Gemini debe recibir SOLO el catálogo real verificado');
+
+  // Fallback si Gemini falla (500) -> nunca rompe la experiencia del cliente
+  const fallbackHandler = assistantApi.createHandler({
+    ...baseDeps,
+    env: { ...TEST_ENV, GEMINI_API_KEY: 'test-gemini-key-1234567890' },
+    fetchImpl: async () => ({ ok: false, status: 500 })
+  });
+  const rFallback = createMockRes();
+  await fallbackHandler(
+    createMockReq({
+      method: 'POST',
+      url: '/api/assistant',
+      ip: '198.51.100.79',
+      body: { message: 'Busco Nike talla 40' }
+    }),
+    rFallback
+  );
+  assert.equal(rFallback.statusCode, 200);
+  assert.equal(rFallback.json().data.mode, 'concierge');
+  assert.equal(rFallback.json().data.products[0].id, 'NK-AF1-01');
 });

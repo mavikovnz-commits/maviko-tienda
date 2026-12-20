@@ -4022,6 +4022,205 @@ document.addEventListener('DOMContentLoaded', () => {
       toggleModalInstalar(false);
       toggleGuiaTallas(false);
       cerrarConfirmacionPedido();
+      toggleAsistenteMaviko(false);
     }
   });
+
+  // Delegación de eventos segura del Asistente Concierge MAVIKO
+  document.getElementById('mavikoAssistantMessages')?.addEventListener('click', (e) => {
+    const prodBtn = e.target.closest('button[data-open-product]');
+    if (!prodBtn) return;
+    const prodId = prodBtn.dataset.openProduct;
+    if (!prodId) return;
+    toggleAsistenteMaviko(false);
+    if (typeof abrirDetalleProducto === 'function') {
+      abrirDetalleProducto(prodId, true);
+    }
+  });
+
+  document.getElementById('mavikoAssistantChips')?.addEventListener('click', (e) => {
+    const chipBtn = e.target.closest('button[data-chip-query]');
+    if (!chipBtn) return;
+    const q = chipBtn.dataset.chipQuery;
+    if (q) consultarAsistenteMaviko(q);
+  });
 });
+
+// ======================== ASISTENTE CONCIERGE INTELIGENTE MAVIKO (v2.7) ========================
+let asistenteInicializado = false;
+let asistenteOcupado = false;
+const asistenteHistorial = [];
+
+function toggleAsistenteMaviko(forzarEstado) {
+  const panel = document.getElementById('mavikoAssistantPanel');
+  const fab = document.getElementById('mavikoAssistantFab');
+  if (!panel) return;
+  const abrir = typeof forzarEstado === 'boolean' ? forzarEstado : panel.classList.contains('hidden');
+  panel.classList.toggle('hidden', !abrir);
+  if (fab) fab.setAttribute('aria-expanded', abrir ? 'true' : 'false');
+
+  if (abrir) {
+    vibrar();
+    if (!asistenteInicializado) {
+      inicializarAsistenteMaviko();
+    }
+    setTimeout(() => {
+      document.getElementById('mavikoAssistantInput')?.focus();
+    }, 80);
+  }
+}
+
+function inicializarAsistenteMaviko() {
+  asistenteInicializado = true;
+  const box = document.getElementById('mavikoAssistantMessages');
+  if (box && box.children.length === 0) {
+    agregarMensajeAsistente(
+      'bot',
+      '¡Hola! Soy tu Asistente Concierge de MAVIKO ✨\nPuedo buscar en vivo entre nuestras piezas 100% originales por marca, talla o presupuesto, darte precios a tasa oficial BCV o explicarte el Plan 50/50 y envíos.'
+    );
+  }
+  renderChipsAsistente([
+    'Entrega inmediata',
+    'Solo ofertas de hoy',
+    '¿Cómo funciona el Plan 50/50?',
+    'Envíos y Club VIP'
+  ]);
+}
+
+function renderChipsAsistente(chips) {
+  const cont = document.getElementById('mavikoAssistantChips');
+  if (!cont) return;
+  const lista = Array.isArray(chips) ? chips.slice(0, 4) : [];
+  cont.innerHTML = lista
+    .map(
+      (texto) =>
+        `<button type="button" class="maviko-assistant-chip" data-chip-query="${escapeHTML(texto)}">${escapeHTML(texto)}</button>`
+    )
+    .join('');
+}
+
+function agregarMensajeAsistente(rol, texto, extra = {}) {
+  const box = document.getElementById('mavikoAssistantMessages');
+  if (!box) return null;
+
+  const wrapper = document.createElement('div');
+  wrapper.className = rol === 'user' ? 'maviko-msg-user' : 'maviko-msg-bot';
+  wrapper.textContent = texto;
+  box.appendChild(wrapper);
+
+  if (rol === 'bot' && Array.isArray(extra.products) && extra.products.length > 0) {
+    const prodList = document.createElement('div');
+    prodList.className = 'maviko-assistant-products';
+    prodList.innerHTML = extra.products
+      .map((p) => {
+        const precioUsd = Number(p.precioUSD || 0).toFixed(2);
+        const bs = p.precioBS ? ` · ${escapeHTML(p.precioBS)}` : '';
+        const stockTag = p.stockTotal > 0 ? 'Entrega Inmediata' : 'Por Encargo 50/50';
+        const tallasTxt =
+          Array.isArray(p.tallasDisponibles) && p.tallasDisponibles.length > 0
+            ? ` · Tallas: ${escapeHTML(p.tallasDisponibles.slice(0, 5).join(', '))}`
+            : '';
+        const imgSrc = escapeHTML(p.imagen || './maviko-monogram.svg');
+        return `
+          <button type="button" class="maviko-assistant-product-btn" data-open-product="${escapeHTML(p.id)}">
+            <img src="${imgSrc}" alt="${escapeHTML(p.nombre)}" class="maviko-assistant-product-thumb" loading="lazy">
+            <div class="min-w-0 flex-1">
+              <p class="text-[11px] font-semibold text-[#141413] truncate">${escapeHTML(p.nombre)}</p>
+              <p class="text-[11px] font-bold text-[#B8532A]">$${precioUsd} USD<span class="font-normal text-[#6B665E]">${bs}</span></p>
+              <p class="text-[10px] text-[#6B665E] truncate">${escapeHTML(stockTag)}${tallasTxt}</p>
+            </div>
+            <i class="fa-solid fa-chevron-right text-[10px] text-[#6B665E] shrink-0"></i>
+          </button>
+        `;
+      })
+      .join('');
+    box.appendChild(prodList);
+  }
+
+  if (rol === 'bot' && extra.escalateWhatsApp && extra.whatsappUrl) {
+    const waLink = document.createElement('a');
+    waLink.href = extra.whatsappUrl;
+    waLink.target = '_blank';
+    waLink.rel = 'noopener noreferrer';
+    waLink.className = 'maviko-assistant-wa';
+    waLink.innerHTML = '<i class="fa-brands fa-whatsapp text-sm"></i><span>Continuar por WhatsApp con un asesor</span>';
+    box.appendChild(waLink);
+  }
+
+  box.scrollTop = box.scrollHeight;
+  return wrapper;
+}
+
+function enviarConsultaAsistente(e) {
+  if (e) e.preventDefault();
+  const input = document.getElementById('mavikoAssistantInput');
+  if (!input) return;
+  const texto = input.value.trim();
+  if (!texto) return;
+  input.value = '';
+  consultarAsistenteMaviko(texto);
+}
+
+async function consultarAsistenteMaviko(texto) {
+  if (asistenteOcupado) return;
+  const clean = String(texto || '').trim().slice(0, 320);
+  if (!clean) return;
+
+  asistenteOcupado = true;
+  const sendBtn = document.getElementById('mavikoAssistantSendBtn');
+  if (sendBtn) sendBtn.disabled = true;
+
+  agregarMensajeAsistente('user', clean);
+  const loadingBubble = agregarMensajeAsistente('bot', 'Consultando catálogo en vivo…');
+
+  try {
+    const resp = await fetch('/api/assistant', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message: clean,
+        history: asistenteHistorial.slice(-4)
+      })
+    });
+    const payload = await resp.json().catch(() => null);
+    if (loadingBubble) loadingBubble.remove();
+
+    if (!resp.ok || !payload?.ok || !payload?.data?.reply) {
+      const msgErr =
+        payload?.message || 'No pudimos consultar el asistente ahora. Puedes escribirnos directo por WhatsApp.';
+      agregarMensajeAsistente('bot', msgErr, {
+        escalateWhatsApp: true,
+        whatsappUrl: `https://wa.me/${NUMERO_WHATSAPP}?text=${encodeURIComponent(`¡Hola MAVIKO! Mi consulta: ${clean}`)}`
+      });
+      return;
+    }
+
+    const data = payload.data;
+    agregarMensajeAsistente('bot', data.reply, {
+      products: data.products,
+      escalateWhatsApp: data.escalateWhatsApp,
+      whatsappUrl: data.whatsappUrl
+    });
+
+    asistenteHistorial.push({ role: 'user', text: clean });
+    asistenteHistorial.push({ role: 'model', text: data.reply });
+    if (asistenteHistorial.length > 8) asistenteHistorial.splice(0, asistenteHistorial.length - 8);
+
+    if (Array.isArray(data.suggestedChips) && data.suggestedChips.length > 0) {
+      renderChipsAsistente(data.suggestedChips);
+    }
+  } catch (err) {
+    if (loadingBubble) loadingBubble.remove();
+    agregarMensajeAsistente(
+      'bot',
+      'Hubo un problema de conexión al consultar el catálogo. Puedes escribirnos directo por WhatsApp y te ayudamos al instante.',
+      {
+        escalateWhatsApp: true,
+        whatsappUrl: `https://wa.me/${NUMERO_WHATSAPP}?text=${encodeURIComponent(`¡Hola MAVIKO! Mi consulta: ${clean}`)}`
+      }
+    );
+  } finally {
+    asistenteOcupado = false;
+    if (sendBtn) sendBtn.disabled = false;
+  }
+}

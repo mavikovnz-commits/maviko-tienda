@@ -1102,9 +1102,42 @@
   </div>
 
   <!-- BOTÓN VOLVER ARRIBA -->
-  <button id="btnVolverArriba" type="button" onclick="window.scrollTo({ top: 0, behavior: 'smooth' })" class="hidden fixed bottom-20 right-4 sm:bottom-5 sm:right-5 z-30 bg-white/95 hover:bg-[#141413] text-[#141413] hover:text-[#FAF8F5] border border-[#E8E3DC] w-10 h-10 rounded-full shadow-md flex items-center justify-center cursor-pointer transition-all active:scale-95" title="Volver arriba" aria-label="Volver arriba">
+  <button id="btnVolverArriba" type="button" onclick="window.scrollTo({ top: 0, behavior: 'smooth' })" class="hidden fixed maviko-back-top z-30 bg-white/95 hover:bg-[#141413] text-[#141413] hover:text-[#FAF8F5] border border-[#E8E3DC] w-10 h-10 rounded-full shadow-md flex items-center justify-center cursor-pointer transition-all active:scale-95" title="Volver arriba" aria-label="Volver arriba">
     <i class="fa-solid fa-arrow-up text-xs"></i>
   </button>
+
+  <!-- BOTÓN FLOTANTE ASISTENTE CONCIERGE MAVIKO (CATÁLOGO EN VIVO + IA CONTROLADA) -->
+  <button id="mavikoAssistantFab" type="button" onclick="toggleAsistenteMaviko()" class="maviko-assistant-fab" aria-label="Abrir Asistente MAVIKO" aria-expanded="false" aria-controls="mavikoAssistantPanel">
+    <span class="maviko-assistant-fab-dot" aria-hidden="true"></span>
+    <i class="fa-solid fa-wand-magic-sparkles text-xs" aria-hidden="true"></i>
+    <span>Asistente</span>
+  </button>
+
+  <!-- PANEL DEL ASISTENTE CONCIERGE MAVIKO -->
+  <section id="mavikoAssistantPanel" class="hidden maviko-assistant-panel" role="dialog" aria-label="Asistente Concierge MAVIKO">
+    <div class="maviko-assistant-header">
+      <div class="min-w-0">
+        <p class="text-[10px] tracking-eyebrow uppercase text-[#E2B097] font-semibold">MAVIKO Concierge</p>
+        <p class="text-xs text-[#FAF8F5]/90 truncate">Catálogo real en vivo · Tasa oficial BCV</p>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <a href="https://wa.me/584127701750?text=%C2%A1Hola%20MAVIKO!%20Quisiera%20atenci%C3%B3n%20personalizada%20con%20un%20asesor." target="_blank" rel="noopener noreferrer" class="text-[10px] text-[#E7E3DC] hover:text-white border border-white/20 rounded-full px-2.5 py-1 transition-colors" title="Hablar con un asesor humano por WhatsApp">
+          <i class="fa-brands fa-whatsapp"></i> Asesor
+        </a>
+        <button type="button" onclick="toggleAsistenteMaviko(false)" class="text-[#E7E3DC] hover:text-white w-7 h-7 rounded-full flex items-center justify-center cursor-pointer" aria-label="Cerrar asistente">
+          <i class="fa-solid fa-xmark text-sm"></i>
+        </button>
+      </div>
+    </div>
+    <div id="mavikoAssistantMessages" class="maviko-assistant-messages" aria-live="polite"></div>
+    <div id="mavikoAssistantChips" class="maviko-assistant-chips"></div>
+    <form id="mavikoAssistantForm" class="maviko-assistant-form" onsubmit="enviarConsultaAsistente(event)">
+      <input id="mavikoAssistantInput" type="text" maxlength="320" autocomplete="off" placeholder="Ej: calzado talla 40, bolsos < $60, Plan 50/50..." class="maviko-assistant-input" aria-label="Escribe tu consulta para el asistente MAVIKO">
+      <button id="mavikoAssistantSendBtn" type="submit" class="maviko-assistant-send" aria-label="Enviar consulta">
+        <i class="fa-solid fa-paper-plane text-xs"></i>
+      </button>
+    </form>
+  </section>
 
   <!-- BOTÓN FLOTANTE DISCRETO WHATSAPP CONCIERGE -->
   <div id="floatingWhatsApp" class="fixed bottom-5 left-4 sm:left-5 z-30 group flex items-center transition-all duration-300">
