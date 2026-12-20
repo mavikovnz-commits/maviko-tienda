@@ -37,6 +37,7 @@ const accountApi = require('../api/account');
 const adminApi = require('../api/admin');
 const productShareApi = require('../api/product-share');
 const assistantApi = require('../api/assistant');
+const metaWebhookApi = require('../api/meta-webhook');
 
 const { createMockAppsScriptRuntime } = require('./mockAppsScriptEnv');
 
@@ -3379,4 +3380,303 @@ test('Asistente Concierge /api/assistant (v2.7): grounding real en catálogo/tal
   assert.equal(rFallback.statusCode, 200);
   assert.equal(rFallback.json().data.mode, 'concierge');
   assert.equal(rFallback.json().data.products[0].id, 'NK-AF1-01');
+});
+
+test('Webhook Omnicanal Meta /api/meta-webhook (v2.8): GET challenge, HMAC-SHA256, Instagram DM/comentarios, deduplicación, pausa Human-in-the-Loop y WhatsApp', async () => {
+  const crypto = require('crypto');
+  resetRateLimitsForTests();
+
+  const APP_SECRET = 'meta_app_secret_test_0123456789abcdef';
+  const VERIFY_TOKEN = 'mvk_verify_token_test_2026';
+  const sentCalls = [];
+  let botMsgSeq = 1;
+
+  const mockFetch = async (url, init) => {
+    const parsedBody = init?.body ? JSON.parse(init.body) : {};
+    sentCalls.push({ url: String(url), headers: init?.headers || {}, body: parsedBody });
+    const id = `bot_mid_${botMsgSeq++}`;
+    return {
+      ok: true,
+      status: 200,
+      async json() {
+        return String(url).includes('/me/messages')
+          ? { message_id: id }
+          : { messages: [{ id }] };
+      }
+    };
+  };
+
+  const webhookEnv = {
+    ...TEST_ENV,
+    META_APP_SECRET: APP_SECRET,
+    META_WEBHOOK_VERIFY_TOKEN: VERIFY_TOKEN,
+    META_INSTAGRAM_ACCESS_TOKEN: 'ig_token_test_123',
+    META_INSTAGRAM_ACCOUNT_ID: 'ig_page_maviko_1',
+    META_HUMAN_PAUSE_MINUTES: '30',
+    WHATSAPP_CLOUD_TOKEN: 'wa_token_test_123',
+    WHATSAPP_CLOUD_PHONE_NUMBER_ID: '9988776655',
+    WHATSAPP_AI_AUTO_REPLY: 'true',
+    GEMINI_API_KEY: ''
+  };
+
+  const webhookHandler = metaWebhookApi.createHandler({
+    fetchCatalog: async () => ({
+      products: FICTITIOUS_CATALOG,
+      syncedAt: '2026-12-20T16:00:00Z',
+      fromCache: true,
+      stale: false
+    }),
+    fetchAuthoritativeBCVRate: async () => ({ rate: 950, source: 'test_bcv' }),
+    fetchImpl: mockFetch,
+    env: webhookEnv
+  });
+
+  const signBody = (obj) => {
+    const raw = JSON.stringify(obj);
+    const sig = `sha256=${crypto.createHmac('sha256', APP_SECRET).update(raw, 'utf8').digest('hex')}`;
+    return { raw, sig };
+  };
+
+  // 1. GET hub.challenge válido -> 200 challenge; token incorrecto -> 403
+  const rChalOk = createMockRes();
+  await webhookHandler(
+    createMockReq({
+      method: 'GET',
+      url: `/api/meta-webhook?hub.mode=subscribe&hub.verify_token=${VERIFY_TOKEN}&hub.challenge=CHAL_9988`
+    }),
+    rChalOk
+  );
+  assert.equal(rChalOk.statusCode, 200);
+  assert.equal(rChalOk.rawBody, 'CHAL_9988');
+
+  const rChalBad = createMockRes();
+  await webhookHandler(
+    createMockReq({
+      method: 'GET',
+      url: '/api/meta-webhook?hub.mode=subscribe&hub.verify_token=incorrecto&hub.challenge=CHAL_9988'
+    }),
+    rChalBad
+  );
+  assert.equal(rChalBad.statusCode, 403);
+
+  // 2. POST sin firma HMAC válida -> 401; sin META_APP_SECRET -> 503
+  const rNoSig = createMockRes();
+  await webhookHandler(
+    createMockReq({
+      method: 'POST',
+      url: '/api/meta-webhook',
+      headers: { 'x-hub-signature-256': 'sha256=0000' },
+      body: JSON.stringify({ object: 'instagram', entry: [] })
+    }),
+    rNoSig
+  );
+  assert.equal(rNoSig.statusCode, 401);
+
+  const unconfiguredHandler = metaWebhookApi.createHandler({ env: { ...TEST_ENV } });
+  const rNoSecret = createMockRes();
+  await unconfiguredHandler(
+    createMockReq({ method: 'POST', url: '/api/meta-webhook', body: '{}' }),
+    rNoSecret
+  );
+  assert.equal(rNoSecret.statusCode, 503);
+
+  // 3. Instagram DM válido -> responde con producto real Nike talla 40 + link /p/NK-AF1-01
+  const igDmPayload = {
+    object: 'instagram',
+    entry: [
+      {
+        id: 'ig_page_maviko_1',
+        messaging: [
+          {
+            sender: { id: 'ig_user_77' },
+            recipient: { id: 'ig_page_maviko_1' },
+            message: { mid: 'mid_ig_001', text: 'Tienen Nike talla 40 entrega inmediata?' }
+          }
+        ]
+      }
+    ]
+  };
+  const s1 = signBody(igDmPayload);
+  const rIg1 = createMockRes();
+  await webhookHandler(
+    createMockReq({
+      method: 'POST',
+      url: '/api/meta-webhook',
+      headers: { 'x-hub-signature-256': s1.sig },
+      body: s1.raw
+    }),
+    rIg1
+  );
+  assert.equal(rIg1.statusCode, 200);
+  assert.equal(rIg1.json().summary.sent, 1);
+  assert.equal(sentCalls.length, 1);
+  assert.equal(sentCalls[0].body.recipient.id, 'ig_user_77');
+  assert.match(sentCalls[0].body.message.text, /Nike Air Force 1 Test/);
+  assert.match(sentCalls[0].body.message.text, /https:\/\/somosmaviko\.com\/p\/NK-AF1-01/);
+
+  // 4. Deduplicación: reintento con mismo mid_ig_001 NO vuelve a enviar respuesta
+  const rIgDup = createMockRes();
+  await webhookHandler(
+    createMockReq({
+      method: 'POST',
+      url: '/api/meta-webhook',
+      headers: { 'x-hub-signature-256': s1.sig },
+      body: s1.raw
+    }),
+    rIgDup
+  );
+  assert.equal(rIgDup.json().summary.deduplicated, 1);
+  assert.equal(sentCalls.length, 1);
+
+  // 5. Eco propio del bot (bot_mid_1) NO pausa la IA; eco humano (human_mid_99) SÍ pausa la IA 30 min
+  const botEchoPayload = {
+    object: 'instagram',
+    entry: [
+      {
+        messaging: [
+          {
+            sender: { id: 'ig_page_maviko_1' },
+            recipient: { id: 'ig_user_77' },
+            message: { mid: 'bot_mid_1', is_echo: true, text: 'respuesta del bot' }
+          }
+        ]
+      }
+    ]
+  };
+  const sBotEcho = signBody(botEchoPayload);
+  const rBotEcho = createMockRes();
+  await webhookHandler(
+    createMockReq({
+      method: 'POST',
+      url: '/api/meta-webhook',
+      headers: { 'x-hub-signature-256': sBotEcho.sig },
+      body: sBotEcho.raw
+    }),
+    rBotEcho
+  );
+  assert.equal(rBotEcho.json().summary.humanPauses, 0);
+
+  const humanEchoPayload = {
+    object: 'instagram',
+    entry: [
+      {
+        messaging: [
+          {
+            sender: { id: 'ig_page_maviko_1' },
+            recipient: { id: 'ig_user_77' },
+            message: { mid: 'human_mid_99', is_echo: true, text: 'Hola, te atiende Génesis personalmente' }
+          }
+        ]
+      }
+    ]
+  };
+  const sHumEcho = signBody(humanEchoPayload);
+  const rHumEcho = createMockRes();
+  await webhookHandler(
+    createMockReq({
+      method: 'POST',
+      url: '/api/meta-webhook',
+      headers: { 'x-hub-signature-256': sHumEcho.sig },
+      body: sHumEcho.raw
+    }),
+    rHumEcho
+  );
+  assert.equal(rHumEcho.json().summary.humanPauses, 1);
+
+  // Mensaje posterior del mismo cliente mientras está pausado -> IA NO interrumpe al humano
+  const igAfterPause = {
+    object: 'instagram',
+    entry: [
+      {
+        messaging: [
+          {
+            sender: { id: 'ig_user_77' },
+            recipient: { id: 'ig_page_maviko_1' },
+            message: { mid: 'mid_ig_002', text: 'Gracias, ¿tienen en blanco?' }
+          }
+        ]
+      }
+    ]
+  };
+  const sAfterPause = signBody(igAfterPause);
+  const rAfterPause = createMockRes();
+  await webhookHandler(
+    createMockReq({
+      method: 'POST',
+      url: '/api/meta-webhook',
+      headers: { 'x-hub-signature-256': sAfterPause.sig },
+      body: sAfterPause.raw
+    }),
+    rAfterPause
+  );
+  assert.equal(rAfterPause.json().summary.skippedHumanPaused, 1);
+  assert.equal(sentCalls.length, 1);
+
+  // 6. Comentario en Instagram con palabra clave ("PRECIO") -> respuesta privada al DM usando comment_id
+  const igCommentPayload = {
+    object: 'instagram',
+    entry: [
+      {
+        changes: [
+          {
+            field: 'comments',
+            value: { id: 'comment_555', text: 'PRECIO de los Nike talla 40 porfa', from: { id: 'ig_user_88' } }
+          }
+        ]
+      }
+    ]
+  };
+  const sComment = signBody(igCommentPayload);
+  const rComment = createMockRes();
+  await webhookHandler(
+    createMockReq({
+      method: 'POST',
+      url: '/api/meta-webhook',
+      headers: { 'x-hub-signature-256': sComment.sig },
+      body: sComment.raw
+    }),
+    rComment
+  );
+  assert.equal(rComment.json().summary.sent, 1);
+  assert.equal(sentCalls[1].body.recipient.comment_id, 'comment_555');
+
+  // 7. WhatsApp Cloud API -> responde con preview_url: true y link /p/CV-LOT-02
+  const waPayload = {
+    object: 'whatsapp_business_account',
+    entry: [
+      {
+        changes: [
+          {
+            field: 'messages',
+            value: {
+              messages: [
+                {
+                  id: 'wamid_001',
+                  from: '584141112233',
+                  type: 'text',
+                  text: { body: 'Busco CeraVe menos de $30' }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  };
+  const sWa = signBody(waPayload);
+  const rWa = createMockRes();
+  await webhookHandler(
+    createMockReq({
+      method: 'POST',
+      url: '/api/meta-webhook',
+      headers: { 'x-hub-signature-256': sWa.sig },
+      body: sWa.raw
+    }),
+    rWa
+  );
+  assert.equal(rWa.statusCode, 200);
+  assert.equal(rWa.json().summary.sent, 1);
+  assert.equal(sentCalls[2].body.to, '584141112233');
+  assert.equal(sentCalls[2].body.text.preview_url, true);
+  assert.match(sentCalls[2].body.text.body, /https:\/\/somosmaviko\.com\/p\/CV-LOT-02/);
 });

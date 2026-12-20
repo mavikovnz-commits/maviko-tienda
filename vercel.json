@@ -12,7 +12,8 @@
     "api/orders.js": { "maxDuration": 30 },
     "api/admin.js": { "maxDuration": 30 },
     "api/product-share.js": { "maxDuration": 15 },
-    "api/assistant.js": { "maxDuration": 20 }
+    "api/assistant.js": { "maxDuration": 20 },
+    "api/meta-webhook.js": { "maxDuration": 25 }
   },
   "headers": [
     {

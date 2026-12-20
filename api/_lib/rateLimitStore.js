@@ -259,6 +259,59 @@ async function isSessionRevokedInStore(jti, options = {}) {
   return false;
 }
 
+async function setEphemeralFlag(flagKey, ttlMs = 15 * 60 * 1000, options = {}) {
+  if (!flagKey) return;
+  const env = options.env || process.env;
+  const fetchImpl = options.fetchImpl || fetch;
+  const memKey = `flag:${flagKey}`;
+  const redisKey = `mvk:flag:${flagKey}`;
+
+  await defaultMemoryStore.setRevoked(memKey, ttlMs);
+
+  if (injectedStore && typeof injectedStore.setRevoked === 'function') {
+    await injectedStore.setRevoked(memKey, ttlMs);
+    return;
+  }
+
+  const redisCfg = getRedisConfig(env);
+  if (redisCfg) {
+    try {
+      await redisPipeline(redisCfg, [['SET', redisKey, '1', 'PX', String(ttlMs)]], fetchImpl);
+    } catch {
+      // Fallback en memoria local
+    }
+  }
+}
+
+async function hasEphemeralFlag(flagKey, options = {}) {
+  if (!flagKey) return false;
+  const env = options.env || process.env;
+  const fetchImpl = options.fetchImpl || fetch;
+  const memKey = `flag:${flagKey}`;
+  const redisKey = `mvk:flag:${flagKey}`;
+
+  if (await defaultMemoryStore.isRevoked(memKey)) return true;
+
+  if (injectedStore && typeof injectedStore.isRevoked === 'function') {
+    try {
+      if (await injectedStore.isRevoked(memKey)) return true;
+    } catch {
+      return false;
+    }
+  }
+
+  const redisCfg = getRedisConfig(env);
+  if (redisCfg) {
+    try {
+      const results = await redisPipeline(redisCfg, [['GET', redisKey]], fetchImpl);
+      return Boolean(results[0]?.result);
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
 function setDistributedStoreForTests(store) {
   injectedStore = store || null;
 }
@@ -273,6 +326,8 @@ module.exports = {
   checkDistributedRateLimit,
   markSessionRevoked,
   isSessionRevokedInStore,
+  setEphemeralFlag,
+  hasEphemeralFlag,
   setDistributedStoreForTests,
   resetRateLimitStoreForTests
 };
