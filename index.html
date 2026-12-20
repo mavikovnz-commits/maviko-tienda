@@ -84,7 +84,7 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha512-iecdLmaskl7CVkqkXNQ/ZH/XLlvWZOJyj7Yy7tcenmpD1ypASozpmT/E0iPtmFIB46ZmdtAc9eNBvH0H/ZpiBw==" crossorigin="anonymous" referrerpolicy="no-referrer">
   <link rel="stylesheet" href="./styles.css">
 
-  <!-- GOOGLE ANALYTICS 4 (app.js envía automáticamente view_item, add_to_cart, begin_checkout y sign_up) -->
+  <!-- GOOGLE ANALYTICS 4 (app.js envía automáticamente view_item, add_to_cart, begin_checkout, purchase y sign_up) -->
   <script async src="https://www.googletagmanager.com/gtag/js?id=G-RFES1R64S4"></script>
   <script>
     window.dataLayer = window.dataLayer || [];
@@ -92,6 +92,21 @@
     gtag('js', new Date());
     gtag('config', 'G-RFES1R64S4');
   </script>
+
+  <!-- META PIXEL (MAVIKO TIENDA · ID 1172018725680507) -->
+  <script>
+    !function(f,b,e,v,n,t,s)
+    {if(f.fbq)return;n=f.fbq=function(){n.callMethod?
+    n.callMethod.apply(n,arguments):n.queue.push(arguments)};
+    if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';
+    n.queue=[];t=b.createElement(e);t.async=!0;
+    t.src=v;s=b.getElementsByTagName(e)[0];
+    s.parentNode.insertBefore(t,s)}(window, document,'script',
+    'https://connect.facebook.net/en_US/fbevents.js');
+    fbq('init', '1172018725680507');
+    fbq('track', 'PageView');
+  </script>
+  <noscript><img height="1" width="1" style="display:none" src="https://www.facebook.com/tr?id=1172018725680507&amp;ev=PageView&amp;noscript=1" alt=""></noscript>
 </head>
 <body class="bg-[#FAF8F5] text-[#141413] min-h-screen flex flex-col font-sans antialiased selection:bg-[#B8532A] selection:text-white relative">
 

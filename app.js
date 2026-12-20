@@ -166,9 +166,26 @@ function trackEvent(eventName, params = {}) {
         view_item: 'ViewContent',
         add_to_cart: 'AddToCart',
         begin_checkout: 'InitiateCheckout',
+        purchase: 'Purchase',
         sign_up: 'Lead'
       };
-      if (fbMap[eventName]) window.fbq('track', fbMap[eventName], params);
+      const fbEvent = fbMap[eventName];
+      if (fbEvent) {
+        const fbParams = {};
+        if (params.currency) fbParams.currency = params.currency;
+        if (typeof params.value === 'number' && Number.isFinite(params.value)) fbParams.value = params.value;
+        if (Array.isArray(params.items) && params.items.length > 0) {
+          fbParams.content_type = 'product';
+          fbParams.content_ids = params.items.map((it) => String(it.item_id || '')).filter(Boolean);
+          if (params.items.length === 1 && params.items[0].item_name) {
+            fbParams.content_name = String(params.items[0].item_name);
+          }
+          fbParams.num_items = params.items.reduce((acc, it) => acc + (Number(it.quantity) || 1), 0);
+        } else if (params.method) {
+          fbParams.content_name = String(params.method);
+        }
+        window.fbq('track', fbEvent, fbParams);
+      }
     }
   } catch (e) {}
 }
@@ -2793,7 +2810,20 @@ async function enviarPedidoWhatsApp() {
     }
 
     const orderData = payload.data;
-    trackEvent('begin_checkout', { currency: 'USD', value: Number(orderData.totals?.totalUSD || 0) });
+    const orderItemsTrack = carrito.map((it) => ({
+      item_id: it.id,
+      item_name: it.nombre,
+      price: Number(it.precioUSD || 0),
+      quantity: Number(it.cantidad || 1)
+    }));
+    const orderValueUsd = Number(orderData.totals?.totalUSD || 0);
+    trackEvent('begin_checkout', { currency: 'USD', value: orderValueUsd, items: orderItemsTrack });
+    trackEvent('purchase', {
+      transaction_id: orderData.codigo_pedido,
+      currency: 'USD',
+      value: orderValueUsd,
+      items: orderItemsTrack
+    });
 
     // SOLO tras confirmación real del servidor limpiamos la bolsa y mostramos el recibo
     vibrar();
