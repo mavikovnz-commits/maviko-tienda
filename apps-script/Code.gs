@@ -5145,6 +5145,10 @@ function onOpen() {
       .addItem('3. Vincular y verificar correo de cliente (OTP)', 'mavikoVincularCorreoCliente')
       .addItem('4. Gestionar Usuarios Staff / Vendedores (/admin)', 'mavikoAbrirModalStaffUsers')
       .addItem('5. Limpiar reservas huérfanas de stock', 'mavikoLimpiarReservasHuerfanas')
+      .addSeparator()
+      .addItem('📊 Enviar Resumen Diario Operativo ahora', 'mavikoEnviarResumenDiarioManual')
+      .addItem('⏰ Activar Resumen Diario automático (8:00 AM)', 'mavikoActivarResumenDiario8AM')
+      .addItem('🔕 Desactivar Resumen Diario automático', 'mavikoDesactivarResumenDiario')
       .addToUi();
   } catch (e) {}
 }
@@ -6344,4 +6348,222 @@ function mavikoLimpiarReservasHuerfanas() {
         '.'
     );
   }
+}
+
+// ======================== RUTINA AUTOMÁTICA: RESUMEN DIARIO OPERATIVO (v2.8) ========================
+
+function _mavikoEscHtmlEmail(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function mavikoCompilarResumenOperativo(ss) {
+  var spreadsheet = ss || getSpreadsheet();
+  var pendingVerification = [];
+  var openBalances = [];
+  var totalOpenBalanceUSD = 0;
+  var lowStockItems = [];
+  var recentAbandoned = [];
+
+  // 1. Registro_Ventas: pedidos pendientes por verificar pago y saldos abiertos
+  var sheetV = spreadsheet.getSheetByName(SHEETS.VENTAS);
+  if (sheetV && sheetV.getLastRow() >= 2) {
+    var vRows = sheetV.getDataRange().getValues();
+    for (var i = 1; i < vRows.length; i++) {
+      var r = vRows[i];
+      var code = String(r[1] || '').trim();
+      if (!code) continue;
+      var cliente = String(r[2] || '').trim();
+      var tel = String(r[3] || '').trim();
+      var totalUsd = parseFloat(String(r[11] || '0').replace(/[^0-9.,-]/g, '').replace(',', '.')) || 0;
+      var estado = String(r[12] || '').trim();
+      var estadoLow = estado.toLowerCase();
+      var saldoUsd = parseFloat(String(r[18] || '0').replace(/[^0-9.,-]/g, '').replace(',', '.')) || 0;
+
+      if (estadoLow.indexOf('pendiente') !== -1 && estadoLow.indexOf('cancel') === -1 && estadoLow.indexOf('reembols') === -1) {
+        pendingVerification.push({ code: code, cliente: cliente, tel: tel, totalUsd: totalUsd, estado: estado });
+      }
+      if (saldoUsd > 0.01 && estadoLow.indexOf('cancel') === -1 && estadoLow.indexOf('reembols') === -1) {
+        totalOpenBalanceUSD += saldoUsd;
+        openBalances.push({ code: code, cliente: cliente, tel: tel, saldoUsd: saldoUsd, estado: estado });
+      }
+    }
+  }
+
+  // 2. Catalogo_Web: productos activos con stock bajo (1 o 2 unidades)
+  var sheetCat = spreadsheet.getSheetByName(SHEETS.CATALOGO);
+  if (sheetCat && sheetCat.getLastRow() >= 2) {
+    var cRows = sheetCat.getDataRange().getValues();
+    var cHeaders = cRows[0].map(function (h) {
+      return String(h || '').trim().toLowerCase().replace(/\s+/g, '_');
+    });
+    var idxId = cHeaders.indexOf('id');
+    var idxNom = cHeaders.indexOf('nombre');
+    var idxAct = cHeaders.indexOf('activo');
+    var idxStock = cHeaders.indexOf('stock_tallas');
+    if (idxId !== -1 && idxNom !== -1 && idxStock !== -1) {
+      for (var c = 1; c < cRows.length; c++) {
+        var cr = cRows[c];
+        if (idxAct !== -1) {
+          var actStr = String(cr[idxAct] || '').trim().toUpperCase();
+          if (actStr !== 'TRUE' && actStr !== 'VERDADERO' && actStr !== 'SI' && actStr !== '1') continue;
+        }
+        var rawStock = String(cr[idxStock] || '').trim();
+        var totalQty = 0;
+        if (rawStock.indexOf(':') !== -1) {
+          var pairs = rawStock.split(',');
+          for (var p = 0; p < pairs.length; p++) {
+            var kv = pairs[p].split(':');
+            if (kv.length >= 2) totalQty += Math.max(0, parseInt(String(kv[1]).trim(), 10) || 0);
+          }
+        } else {
+          totalQty = Math.max(0, parseInt(rawStock, 10) || 0);
+        }
+        if (totalQty > 0 && totalQty <= 2) {
+          lowStockItems.push({
+            id: String(cr[idxId] || '').trim(),
+            nombre: String(cr[idxNom] || '').trim(),
+            stock: totalQty,
+            detalle: rawStock
+          });
+        }
+      }
+    }
+  }
+
+  // 3. Carritos_Abandonados: últimos 10 pendientes (últimos 7 días)
+  var sheetAb = spreadsheet.getSheetByName(SHEETS.ABANDONED);
+  if (sheetAb && sheetAb.getLastRow() >= 2) {
+    var aRows = sheetAb.getDataRange().getValues();
+    for (var a = Math.max(1, aRows.length - 10); a < aRows.length; a++) {
+      var ar = aRows[a];
+      var aTel = String(ar[2] || ar[1] || '').trim();
+      if (!aTel) continue;
+      recentAbandoned.push({
+        fecha: String(ar[0] || '').trim(),
+        cliente: String(ar[1] || 'Cliente Web').trim(),
+        tel: aTel,
+        detalle: String(ar[3] || ar[4] || '').trim().slice(0, 100)
+      });
+    }
+  }
+
+  return {
+    generatedAtCaracas: formatCaracasTimestamp(),
+    pendingVerification: pendingVerification,
+    openBalances: openBalances,
+    totalOpenBalanceUSD: Math.round(totalOpenBalanceUSD * 100) / 100,
+    lowStockItems: lowStockItems,
+    recentAbandoned: recentAbandoned
+  };
+}
+
+function mavikoEnviarResumenDiarioOperativo() {
+  var props = PropertiesService.getScriptProperties();
+  var recipient = String(props.getProperty('DAILY_REPORT_EMAIL') || 'hola@somosmaviko.com').trim();
+  var summary = mavikoCompilarResumenOperativo(getSpreadsheet());
+
+  var renderList = function (items, emptyText, formatter) {
+    if (!items || items.length === 0) {
+      return '<p style="margin:6px 0;color:#6B665E;font-size:13px">' + _mavikoEscHtmlEmail(emptyText) + '</p>';
+    }
+    return (
+      '<ul style="margin:8px 0 0;padding-left:18px;font-size:13px;color:#141413">' +
+      items
+        .slice(0, 15)
+        .map(function (it) {
+          return '<li style="margin-bottom:5px">' + formatter(it) + '</li>';
+        })
+        .join('') +
+      '</ul>'
+    );
+  };
+
+  var html =
+    '<div style="font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;background:#FAF8F5;padding:24px;color:#141413">' +
+    '<div style="max-width:620px;margin:0 auto;background:#FFFFFF;border:1px solid #E8E3DC;border-radius:16px;padding:24px">' +
+    '<p style="margin:0;font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#B8532A;font-weight:700">MAVIKO · REPORTE OPERATIVO DIARIO</p>' +
+    '<h2 style="margin:6px 0 4px;font-family:Georgia,serif;font-weight:500">Resumen del día (' + _mavikoEscHtmlEmail(summary.generatedAtCaracas) + ')</h2>' +
+    '<p style="margin:0 0 18px;font-size:13px;color:#6B665E">Dominio oficial: somosmaviko.com · Panel equipo: <a href="https://somosmaviko.com/admin" style="color:#B8532A">somosmaviko.com/admin</a></p>' +
+    '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px">' +
+    '<div style="flex:1;min-width:120px;background:#FAF8F5;border:1px solid #E8E3DC;border-radius:12px;padding:12px"><div style="font-size:11px;color:#6B665E">Por verificar</div><div style="font-size:20px;font-weight:700">' + summary.pendingVerification.length + '</div></div>' +
+    '<div style="flex:1;min-width:120px;background:#FAF8F5;border:1px solid #E8E3DC;border-radius:12px;padding:12px"><div style="font-size:11px;color:#6B665E">Saldos por cobrar</div><div style="font-size:20px;font-weight:700;color:#B8532A">$' + summary.totalOpenBalanceUSD.toFixed(2) + '</div></div>' +
+    '<div style="flex:1;min-width:120px;background:#FAF8F5;border:1px solid #E8E3DC;border-radius:12px;padding:12px"><div style="font-size:11px;color:#6B665E">Stock bajo (≤2)</div><div style="font-size:20px;font-weight:700">' + summary.lowStockItems.length + '</div></div>' +
+    '</div>' +
+    '<h3 style="margin:18px 0 6px;font-size:14px;border-bottom:1px solid #E8E3DC;padding-bottom:4px">1. Pagos pendientes por verificar (' + summary.pendingVerification.length + ')</h3>' +
+    renderList(summary.pendingVerification, 'Sin pagos pendientes por verificar hoy.', function (it) {
+      return '<strong>' + _mavikoEscHtmlEmail(it.code) + '</strong> · ' + _mavikoEscHtmlEmail(it.cliente) + ' (' + _mavikoEscHtmlEmail(it.tel) + ') — $' + it.totalUsd.toFixed(2) + ' USD';
+    }) +
+    '<h3 style="margin:18px 0 6px;font-size:14px;border-bottom:1px solid #E8E3DC;padding-bottom:4px">2. Saldos pendientes / Plan 50-50 (' + summary.openBalances.length + ')</h3>' +
+    renderList(summary.openBalances, 'Sin saldos pendientes por cobrar.', function (it) {
+      return '<strong>' + _mavikoEscHtmlEmail(it.code) + '</strong> · ' + _mavikoEscHtmlEmail(it.cliente) + ' — Saldo: <strong style="color:#B8532A">$' + it.saldoUsd.toFixed(2) + ' USD</strong>';
+    }) +
+    '<h3 style="margin:18px 0 6px;font-size:14px;border-bottom:1px solid #E8E3DC;padding-bottom:4px">3. Inventario con stock bajo ≤ 2 uds (' + summary.lowStockItems.length + ')</h3>' +
+    renderList(summary.lowStockItems, 'Sin alertas de stock bajo.', function (it) {
+      return '<strong>' + _mavikoEscHtmlEmail(it.nombre) + '</strong> (' + _mavikoEscHtmlEmail(it.id) + ') — Quedan <strong>' + it.stock + '</strong> [' + _mavikoEscHtmlEmail(it.detalle) + ']';
+    }) +
+    '<h3 style="margin:18px 0 6px;font-size:14px;border-bottom:1px solid #E8E3DC;padding-bottom:4px">4. Carritos abandonados recientes (' + summary.recentAbandoned.length + ')</h3>' +
+    renderList(summary.recentAbandoned, 'Sin carritos abandonados registrados.', function (it) {
+      return _mavikoEscHtmlEmail(it.cliente) + ' (' + _mavikoEscHtmlEmail(it.tel) + ') — ' + _mavikoEscHtmlEmail(it.detalle);
+    }) +
+    '<div style="margin-top:22px;text-align:center"><a href="https://somosmaviko.com/admin" style="display:inline-block;background:#141413;color:#FAF8F5;text-decoration:none;padding:11px 22px;border-radius:999px;font-size:13px;font-weight:600">Abrir Panel MAVIKO /admin</a></div>' +
+    '</div></div>';
+
+  MailApp.sendEmail({
+    to: recipient,
+    subject: 'MAVIKO · Reporte Diario (' + summary.pendingVerification.length + ' por verificar · $' + summary.totalOpenBalanceUSD.toFixed(2) + ' por cobrar)',
+    htmlBody: html,
+    name: 'MAVIKO Operación Automática'
+  });
+
+  return summary;
+}
+
+function mavikoEnviarResumenDiarioManual() {
+  var ui = SpreadsheetApp.getUi();
+  var s = mavikoEnviarResumenDiarioOperativo();
+  var recipient = String(PropertiesService.getScriptProperties().getProperty('DAILY_REPORT_EMAIL') || 'hola@somosmaviko.com').trim();
+  ui.alert(
+    '✓ Resumen diario enviado a ' +
+      recipient +
+      '\n\n• Por verificar: ' + s.pendingVerification.length +
+      '\n• Saldos pendientes: $' + s.totalOpenBalanceUSD.toFixed(2) + ' USD' +
+      '\n• Stock bajo (≤2): ' + s.lowStockItems.length +
+      '\n• Carritos abandonados: ' + s.recentAbandoned.length
+  );
+}
+
+function mavikoActivarResumenDiario8AM() {
+  var triggers = ScriptApp.getProjectTriggers();
+  for (var i = 0; i < triggers.length; i++) {
+    if (triggers[i].getHandlerFunction() === 'mavikoEnviarResumenDiarioOperativo') {
+      ScriptApp.deleteTrigger(triggers[i]);
+    }
+  }
+  ScriptApp.newTrigger('mavikoEnviarResumenDiarioOperativo')
+    .timeBased()
+    .everyDays(1)
+    .atHour(8)
+    .inTimezone('America/Caracas')
+    .create();
+  SpreadsheetApp.getUi().alert('✓ Resumen Diario automático activado.\nLlegará cada mañana a las 8:00 AM (hora Caracas) a hola@somosmaviko.com.');
+}
+
+function mavikoDesactivarResumenDiario() {
+  var triggers = ScriptApp.getProjectTriggers();
+  var removed = 0;
+  for (var i = 0; i < triggers.length; i++) {
+    if (triggers[i].getHandlerFunction() === 'mavikoEnviarResumenDiarioOperativo') {
+      ScriptApp.deleteTrigger(triggers[i]);
+      removed++;
+    }
+  }
+  SpreadsheetApp.getUi().alert(
+    removed > 0
+      ? '✓ Resumen Diario automático desactivado (' + removed + ' disparador eliminado).'
+      : 'No había ningún Resumen Diario automático activo.'
+  );
 }
