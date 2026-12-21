@@ -1611,13 +1611,21 @@ async function accionInstalarApp() {
 
 function mostrarGuiaInstalacion() {
   const ua = navigator.userAgent || '';
+  const uaPlatform = (navigator.userAgentData && navigator.userAgentData.platform) || '';
   const esIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const esAndroid = /Android/i.test(ua);
+  const esTouchSolo =
+    (navigator.maxTouchPoints || 0) > 0 &&
+    Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches) &&
+    Boolean(window.matchMedia && window.matchMedia('(hover: none)').matches);
+  const esHarmonyOHonor = /HarmonyOS|OpenHarmony|HMSCore|HonorBrowser|HuaweiBrowser/i.test(ua);
+  const esAndroid = /Android/i.test(ua) || /Android/i.test(uaPlatform);
+  // Chrome en móvil (Honor/Android) con "Sitio para computadoras" activado envía X11; Linux sin "Android"
+  const esVistaEscritorioMovil = !esIOS && !esAndroid && !esHarmonyOHonor && esTouchSolo && !/Windows|Win64|Macintosh|CrOS/i.test(ua);
   const esInApp = /Instagram|FBAN|FBAV|TikTok|WhatsApp|Line|; wv\)/i.test(ua);
   const esSafariIOS = esIOS && /Safari/i.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS|Instagram|FBAN|FBAV|WhatsApp/i.test(ua);
-  const esNavegadorNoChromeAndroid = esAndroid && (
+  const esNavegadorNoChromeAndroid = (esAndroid || esHarmonyOHonor) && (
     esInApp ||
-    /HuaweiBrowser|HonorBrowser|HMSCore|SamsungBrowser|MiuiBrowser|OPR|Opera|UCBrowser|Firefox/i.test(ua) ||
+    /HuaweiBrowser|HonorBrowser|HMSCore|HarmonyOS|OpenHarmony|SamsungBrowser|MiuiBrowser|OPR|Opera|UCBrowser|Firefox/i.test(ua) ||
     !/Chrome\/\d+/i.test(ua)
   );
   const rutaIntent = window.location.pathname === '/' ? '/?instalar=1' : `${window.location.pathname}?instalar=1`;
@@ -1666,6 +1674,20 @@ function mostrarGuiaInstalacion() {
         <li>Pulsa <strong class="text-[#141413]">Agregar</strong> arriba a la derecha.</li>
       </ol>
       <p class="text-[10px] text-[#6B665E] pt-1">Por políticas de Apple, iOS siempre solicita este paso manual desde Safari.</p>
+    `;
+    extra.innerHTML = `
+      <button type="button" onclick="toggleModalInstalar(false)" class="w-full bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium py-2.5 rounded-full text-xs cursor-pointer">
+        Entendido
+      </button>
+    `;
+  } else if (esVistaEscritorioMovil) {
+    box.innerHTML = `
+      <p class="text-[#B8532A] font-semibold flex items-center gap-1.5"><i class="fa-solid fa-mobile-screen-button"></i> Tienes activa la "Vista de escritorio"</p>
+      <p class="text-[#6B665E]">Tu navegador está cargando la tienda como si fuera una PC, por eso no aparece la instalación directa:</p>
+      <ol class="list-decimal list-inside space-y-2 text-[#6B665E]">
+        <li>Toca el menú <strong class="text-[#141413]">⋮</strong> arriba a la derecha y desmarca <strong class="text-[#141413]">"Sitio para computadoras"</strong> (o <strong class="text-[#141413]">"Vista de escritorio"</strong>).</li>
+        <li>Al recargarse en versión móvil, toca el botón <strong class="text-[#141413]">App</strong> o el menú <strong class="text-[#141413]">⋮</strong> → <strong class="text-[#141413]">"Instalar aplicación"</strong> / <strong class="text-[#141413]">"Añadir a pantalla de inicio"</strong>.</li>
+      </ol>
     `;
     extra.innerHTML = `
       <button type="button" onclick="toggleModalInstalar(false)" class="w-full bg-[#141413] hover:bg-[#2B2A28] text-[#FAF8F5] font-medium py-2.5 rounded-full text-xs cursor-pointer">
